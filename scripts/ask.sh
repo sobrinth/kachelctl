@@ -5,6 +5,7 @@
 #   scripts/ask.sh "Explain mmap in two sentences"
 #   TEMP=0.3 scripts/ask.sh "..."                 # per-request sampling override
 #   THINK=0 scripts/ask.sh "..."                  # disable thinking for this request
+#   EFFORT=low scripts/ask.sh "..."               # thinking effort (Qwen4 template: low | high | xhigh | off)
 #   SYSTEM="You are terse." scripts/ask.sh "..."
 #   MAX_TOKENS=512 scripts/ask.sh "..."
 set -euo pipefail
@@ -15,7 +16,7 @@ PROMPT="${1:?usage: ask.sh \"prompt\"}"
 body="$(jq -n \
   --arg sys "${SYSTEM:-}" --arg p "$PROMPT" \
   --arg temp "${TEMP:-}" --arg top_p "${TOP_P:-}" --arg top_k "${TOP_K:-}" --arg min_p "${MIN_P:-}" \
-  --arg pp "${PRESENCE_PENALTY:-}" --arg think "${THINK:-}" --arg max "${MAX_TOKENS:-}" '
+  --arg pp "${PRESENCE_PENALTY:-}" --arg think "${THINK:-}" --arg max "${MAX_TOKENS:-}" --arg effort "${EFFORT:-}" '
   {messages: ((if $sys != "" then [{role:"system",content:$sys}] else [] end) + [{role:"user",content:$p}])}
   + (if $temp  != "" then {temperature: ($temp|tonumber)} else {} end)
   + (if $top_p != "" then {top_p: ($top_p|tonumber)} else {} end)
@@ -23,7 +24,8 @@ body="$(jq -n \
   + (if $min_p != "" then {min_p: ($min_p|tonumber)} else {} end)
   + (if $pp    != "" then {presence_penalty: ($pp|tonumber)} else {} end)
   + (if $max   != "" then {max_tokens: ($max|tonumber)} else {} end)
-  + (if $think != "" then {chat_template_kwargs: {enable_thinking: ($think == "1")}} else {} end)')"
+  * (if $think != "" then {chat_template_kwargs: {enable_thinking: ($think == "1")}} else {} end)
+  * (if $effort != "" then {chat_template_kwargs: {reasoning_effort: $effort}} else {} end)')"
 
 auth=(); [ -n "$API_KEY" ] && auth=(-H "Authorization: Bearer $API_KEY")
 resp="$(curl -sS "http://$HOST:$PORT/v1/chat/completions" -H 'Content-Type: application/json' "${auth[@]}" -d "$body")"
