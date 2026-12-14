@@ -127,33 +127,38 @@ def chat(url, messages, think=None, temperature=None, max_tokens=None, timeout=1
 
 
 def cmd_measure(url, variant, out, prompts, longfile, runs):
-    cfg = tomllib.loads(Path(prompts).read_text())["speed"]
+    """Speed with fixed-length outputs (prose and code; MTP helps code more), plus prompt-cache check."""
+    cfg = tomllib.loads(Path(prompts).read_text())
     runs = int(runs)
-    msg = [{"role": "user", "content": cfg["text"]}]
-    chat(url, msg, think=False, temperature=0, max_tokens=32)  # warm-up
-    tg, drafted, accepted = [], 0, 0
-    for _ in range(runs):
-        r = chat(url, msg, think=False, temperature=0, max_tokens=cfg["max_tokens"])
-        t = r.get("timings", {})
-        tg.append(t.get("predicted_per_second", 0.0))
-        drafted += t.get("draft_n", 0) or 0
-        accepted += t.get("draft_n_accepted", 0) or 0
+    chat(url, [{"role": "user", "content": "Hi"}], think=False, temperature=0, max_tokens=16)  # warm-up
+    row = {"variant": variant}
+    drafted = accepted = 0
+    for key, label in (("speed", "tg"), ("speed_code", "tg_code")):
+        if key not in cfg:
+            continue
+        msg = [{"role": "user", "content": cfg[key]["text"]}]
+        vals = []
+        for _ in range(runs):
+            t = chat(url, msg, think=False, temperature=0, max_tokens=cfg[key]["max_tokens"]).get("timings", {})
+            vals.append(t.get("predicted_per_second", 0.0))
+            drafted += t.get("draft_n", 0) or 0
+            accepted += t.get("draft_n_accepted", 0) or 0
+        row[label + "_mean"] = statistics.mean(vals)
+        row[label + "_stdev"] = statistics.stdev(vals) if len(vals) > 1 else 0.0
     long_text = Path(longfile).read_text()
     lmsg = [{"role": "user", "content": long_text + "\n\nSummarize the text above in 5 bullet points."}]
     first = chat(url, lmsg, think=False, temperature=0, max_tokens=64).get("timings", {})
     second = chat(url, lmsg, think=False, temperature=0, max_tokens=64).get("timings", {})
-    row = {
-        "variant": variant,
-        "tg_mean": statistics.mean(tg),
-        "tg_stdev": statistics.stdev(tg) if len(tg) > 1 else 0.0,
-        "pp_long": first.get("prompt_per_second", 0.0),
-        "prompt_tokens": first.get("prompt_n", 0),
-        "prompt_tokens_cached_run": second.get("prompt_n", 0),
-        "mtp_accept": (accepted / drafted) if drafted else None,
-    }
+    row.update(
+        pp_long=first.get("prompt_per_second", 0.0),
+        prompt_tokens=first.get("prompt_n", 0),
+        prompt_tokens_cached_run=second.get("prompt_n", 0),
+        mtp_accept=(accepted / drafted) if drafted else None,
+    )
     with open(out, "a") as f:
         f.write(json.dumps(row) + "\n")
-    print(f'{row["tg_mean"]:.2f}')
+    speeds = [row[k] for k in ("tg_mean", "tg_code_mean") if k in row]
+    print(f"{statistics.mean(speeds):.2f}")  # decision value: mean of prose and code
 
 
 def cmd_quality(url, outdir, prompts):
@@ -239,11 +244,12 @@ def cmd_report(d):
                 rows.append([r["variant"], "failed to start", "", "", "", ""])
                 continue
             acc = r.get("mtp_accept")
-            rows.append([r["variant"], f'{r["tg_mean"]:.1f} ± {r["tg_stdev"]:.1f}', f'{r["pp_long"]:.0f}',
+            code = f'{r["tg_code_mean"]:.1f} ± {r["tg_code_stdev"]:.1f}' if "tg_code_mean" in r else "-"
+            rows.append([r["variant"], f'{r["tg_mean"]:.1f} ± {r["tg_stdev"]:.1f}', code, f'{r["pp_long"]:.0f}',
                          r["prompt_tokens"], r["prompt_tokens_cached_run"],
                          f"{acc:.0%}" if acc is not None else "-"])
-        md += [table(["variant", "tg tok/s", "pp tok/s (long)", "prompt tok", "2nd run prompt tok",
-                      "MTP accept"], rows), ""]
+        md += [table(["variant", "tg prose tok/s", "tg code tok/s", "pp tok/s (long)", "prompt tok",
+                      "2nd run prompt tok", "MTP accept"], rows), ""]
         md += ["*2nd run prompt tok* far below *prompt tok* means the prompt cache works.", ""]
 
     q = d / "quality" / "results.json"

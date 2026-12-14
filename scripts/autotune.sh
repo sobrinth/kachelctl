@@ -77,7 +77,11 @@ jq -n \
   '$ARGS.named' > "$OUT/context.json"
 
 # ---- llama-bench helper: one configuration per call (llama-bench aborts the whole sweep on OOM) ----
-lazy_args() { [ -n "${1:-}" ] && echo "-lzm $1"; }
+mem_args() {  # mem_args LAZY_MODE LOAD_MODE -> llama.cpp flags (empty values = default)
+  [ -n "${1:-}" ] && printf -- "-lzm %s " "$1"
+  [ -n "${2:-}" ] && printf -- "-lm %s " "$2"
+  return 0
+}
 bench_one() {  # bench_one TAG [llama-bench args...]; env BENCH_META = JSON merged into failure rows
   local tag="$1"; shift
   local tmp; tmp="$(mktemp)"
@@ -103,7 +107,7 @@ if has_stage 1; then
     while [ "$n" -ge 0 ]; do
       # shellcheck disable=SC2046
       if BENCH_META="{\"n_cpu_moe\":$n,\"n_ubatch\":$ub}" bench_one "split-n$n-ub$ub" \
-           -ngl 999 -ncmoe "$n" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(lazy_args "$LAZY_MODE"); then
+           -ngl 999 -ncmoe "$n" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(mem_args "$LAZY_MODE" "$LOAD_MODE"); then
         last_ok=$n; n=$((n - NCMOE_STEP))
       else
         break
@@ -114,7 +118,7 @@ if has_stage 1; then
       m=$((last_ok - 2))
       # shellcheck disable=SC2046
       [ "$m" -gt "$n" ] && { BENCH_META="{\"n_cpu_moe\":$m,\"n_ubatch\":$ub}" bench_one "split-n$m-ub$ub" \
-        -ngl 999 -ncmoe "$m" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(lazy_args "$LAZY_MODE") || true; }
+        -ngl 999 -ncmoe "$m" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(mem_args "$LAZY_MODE" "$LOAD_MODE") || true; }
     fi
   done
   read -r NC UB < <("${LIB[@]}" pick-split "$RESULTS")
@@ -130,15 +134,15 @@ if has_stage 2; then
   echo "== stage 2a: threads / pinning"
   common=(-ngl 999 -ncmoe "$NC" -ub "$UB" -b "$B")
   # shellcheck disable=SC2046
-  bench_one threads-16 "${common[@]}" -t 16 $(lazy_args "$LZ") || true
+  bench_one threads-16 "${common[@]}" -t 16 $(mem_args "$LZ" "$LM") || true
   read -r VMASK OMASK NPER < <("${LIB[@]}" cpumasks) || true
   if [ -n "${VMASK:-}" ]; then
     BOTH="$(printf '0x%x' $((VMASK | OMASK)))"
     # shellcheck disable=SC2046
     {
-      bench_one "threads-$NPER-vcache" "${common[@]}" -t "$NPER" -C "$VMASK" --cpu-strict 1 $(lazy_args "$LZ") || true
-      bench_one "threads-$NPER-otherccd" "${common[@]}" -t "$NPER" -C "$OMASK" --cpu-strict 1 $(lazy_args "$LZ") || true
-      [ $QUICK = 1 ] || bench_one "threads-16-strict" "${common[@]}" -t 16 -C "$BOTH" --cpu-strict 1 $(lazy_args "$LZ") || true
+      bench_one "threads-$NPER-vcache" "${common[@]}" -t "$NPER" -C "$VMASK" --cpu-strict 1 $(mem_args "$LZ" "$LM") || true
+      bench_one "threads-$NPER-otherccd" "${common[@]}" -t "$NPER" -C "$OMASK" --cpu-strict 1 $(mem_args "$LZ" "$LM") || true
+      [ $QUICK = 1 ] || bench_one "threads-16-strict" "${common[@]}" -t 16 -C "$BOTH" --cpu-strict 1 $(mem_args "$LZ" "$LM") || true
     }
   fi
   BEST_T="$("${LIB[@]}" pick-tag "$RESULTS" threads)"
@@ -154,17 +158,30 @@ if has_stage 2; then
     echo "== stage 2b: memory modes"
     tcommon=("${common[@]}" -t "$THREADS_BEST" "${PIN_ARGS[@]}")
     # shellcheck disable=SC2046
-    bench_one mem-base "${tcommon[@]}" $(lazy_args "$LZ") || true
-    bench_one mem-lazy-off "${tcommon[@]}" -lzm off || true
+    ALT_LM="$([ "$LM" = none ] && echo mmap || echo none)"
     # shellcheck disable=SC2046
-    bench_one mem-load-none "${tcommon[@]}" -lm none $(lazy_args "$LZ") || true
+    {
+      bench_one mem-base "${tcommon[@]}" $(mem_args "$LZ" "$LM") || true
+      [ "$LZ" = off ] || bench_one mem-lazy-off "${tcommon[@]}" $(mem_args off "$LM") || true
+      bench_one "mem-load-$ALT_LM" "${tcommon[@]}" $(mem_args "$LZ" "$ALT_LM") || true
+    }
     BEST_M="$("${LIB[@]}" pick-tag "$RESULTS" mem)"
     case "$BEST_M" in
-      mem-lazy-off)  LZ=off ;;
-      mem-load-none) LM=none ;;
+      mem-lazy-off) LZ=off ;;
+      mem-load-*)   LM="${BEST_M#mem-load-}" ;;
     esac
     note "# stage 2b: best memory mode: $BEST_M"
   fi
+  # control: re-run the winning config; a large difference means the measurements are noisy
+  REF_TAG="${BEST_M:-$BEST_T}"
+  # shellcheck disable=SC2046
+  bench_one control "${common[@]}" -t "$THREADS_BEST" "${PIN_ARGS[@]}" $(mem_args "$LZ" "$LM") || true
+  read -r REF_TG _ < <("${LIB[@]}" score-tag "$RESULTS" "$REF_TAG")
+  read -r CTL_TG _ < <("${LIB[@]}" score-tag "$RESULTS" control)
+  DRIFT="$(python3 -I -c 'import sys; a,b=map(float,sys.argv[1:]); print(f"{abs(b-a)/a*100:.1f}" if a else "n/a")' "$REF_TG" "$CTL_TG")"
+  note "# stage 2: control re-run of $REF_TAG: $CTL_TG vs $REF_TG tok/s (drift ${DRIFT}%)"
+  python3 -I -c 'import sys; sys.exit(0 if sys.argv[1]!="n/a" and float(sys.argv[1])>5 else 1)' "$DRIFT" \
+    && note "# WARNING: drift >5% - stage 1/2 differences below that size are noise; re-run before deciding"
 fi
 
 # ---- server helpers ----------------------------------------------------------------------------------
@@ -207,7 +224,7 @@ if has_stage 3; then
   # what --fit will choose (not visible in the server log at default verbosity)
   # shellcheck disable=SC2046
   "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "${CTX:-65536}" -ub "$UB" -b "$B" -fitt "${FIT_TARGET_DEFAULT:-1536}" \
-    $(lazy_args "$LZ") > "$OUT/fit-choice.txt" 2>&1 || true
+    $(mem_args "$LZ" "$LM") > "$OUT/fit-choice.txt" 2>&1 || true
   if start_server fit "${ENV_BASE[@]}" N_CPU_MOE=; then
     TG_FIT="$(measure fit)"; stop_server
   else server_failed fit; fi

@@ -1,0 +1,14 @@
+# stage 1: best split n-cpu-moe=22, ubatch=512 (llama-bench at empty context)
+# stage 2a: best threads variant: threads-8-vcache
+# stage 2b: best memory mode: mem-load-none
+# stage 3: keep --fit (66.18 tok/s); pinned n-cpu-moe=24 gave 60.20 tok/s
+# stage 3: MTP on: 68.29 vs 66.18 tok/s
+
+# --- suggested lines for profiles/qwen4.conf ---
+UBATCH=512
+BATCH=4096
+THREADS=8
+EXTRA_ARGS=(-C 0xff --cpu-strict 1)
+LOAD_MODE=none
+# N_CPU_MOE stays empty (--fit)
+MTP=1

@@ -8,6 +8,11 @@
 text = "Explain in detail how a hash map works internally: hashing, collision handling, resizing and complexity. Use at least 600 words."
 max_tokens = 512
 
+[speed_code]
+# Same, for code: MTP drafts are accepted far more often in code/JSON than in prose.
+text = "Write a complete Rust module implementing an LRU cache with get, put and remove, generic over key and value, with doc comments and unit tests."
+max_tokens = 512
+
 [[prompt]]
 id = "reasoning"
 think = true
