@@ -15,6 +15,8 @@ REF="${1:-}"
 # --- CUDA toolkit ----------------------------------------------------------
 # Arch's cuda package puts nvcc in /opt/cuda/bin and sets NVCC_CCBIN (a gcc version nvcc accepts).
 _user_ccbin="${NVCC_CCBIN:-}"
+# cuda.sh uses append_path, which only exists in login shells (/etc/profile)
+type append_path >/dev/null 2>&1 || append_path() { case ":$PATH:" in *":$1:"*) ;; *) PATH="${PATH:+$PATH:}$1" ;; esac; }
 [ -f /etc/profile.d/cuda.sh ] && source /etc/profile.d/cuda.sh
 # your own choice wins, e.g. if nvcc rejects the system gcc:  NVCC_CCBIN=/usr/bin/g++-14 scripts/build-llama.sh
 [ -n "$_user_ccbin" ] && NVCC_CCBIN="$_user_ccbin"
