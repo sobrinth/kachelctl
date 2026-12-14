@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# Automated tuning for a profile. Runs unattended (about 1-2 h, --quick about 40 min) and writes
+#   docs/tuning/<profile>/<date>/{summary.md, bench.jsonl, server.jsonl, quality/, decisions.txt, logs}
+# It never changes the profile: summary.md ends with suggested profile lines for you to copy.
+#
+#   scripts/autotune.sh                      # profile qwen4, all stages
+#   scripts/autotune.sh qwen4 --quick        # fewer variants, 2 repetitions
+#   scripts/autotune.sh qwen4 --stages 3,4   # only server + quality stages (needs NC= UB= env, see below)
+#   scripts/autotune.sh qwen4 --moe-cache    # additionally run llama.cpp's moe-cache-tune.py (experimental)
+#
+# Stages:
+#   1  llama-bench: GPU/CPU split (n-cpu-moe) x prompt batch (ubatch), descending until it no longer fits
+#   2  llama-bench: threads / pinning to the V-cache CCD, then memory modes (lazy-mode, load-mode)
+#   3  real server: automatic split (--fit) vs pinned split, then MTP on/off; prompt-cache check
+#   4  quality prompts (prompts/quality.toml) on the winning config, auto-graded where possible
+# Before starting: stop any running server, close VRAM-heavy apps (browser), don't use the PC meanwhile.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+source "$HERE/config.sh"
+
+PROFILE="${1:-qwen4}"; [ $# -gt 0 ] && shift
+QUICK=0; STAGES="1,2,3,4"; MOE_CACHE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quick) QUICK=1 ;;
+    --stages) STAGES="$2"; shift ;;
+    --moe-cache) MOE_CACHE=1 ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+has_stage() { [[ ",$STAGES," == *",$1,"* ]]; }
+
+REPS="${REPS:-$([ $QUICK = 1 ] && echo 2 || echo 3)}"
+UB_LIST="${UB_LIST:-$([ $QUICK = 1 ] && echo "512 2048" || echo "512 2048 4096")}"
+NCMOE_START="${NCMOE_START:-36}"   # first n-cpu-moe tried (Qwen4 has 40 layers); descends from here
+NCMOE_STEP="${NCMOE_STEP:-4}"      # step while descending; the last gap is refined by 2
+URL="http://$HOST:$PORT"
+LIB=(python3 -I "$HERE/scripts/autotune_lib.py")
+PROMPTS="$HERE/prompts/quality.toml"
+LONGFILE="$HERE/CHECKLIST.md"      # ~5k tokens of text for the prompt-processing / prompt-cache test
+
+# ---- profile & model ------------------------------------------------------------------------------
+MODEL=""; LAZY_MODE=""; LOAD_MODE=""
+# shellcheck source=/dev/null
+source "$HERE/profiles/$PROFILE.conf"
+[[ "$MODEL" == /* ]] || MODEL="$MODELS_DIR/$MODEL"
+# shellcheck disable=SC2086
+for f in $MODEL; do [ -f "$f" ] && { MODEL="$f"; break; }; done
+[ -f "$MODEL" ] || { echo "model missing: $MODEL (scripts/download.sh ${DOWNLOAD_PRESET:-$PROFILE})"; exit 1; }
+for b in llama-bench llama-server; do
+  [ -x "$LLAMA_BIN/$b" ] || { echo "$b missing - run scripts/build-llama.sh"; exit 1; }
+done
+if curl -sf -m 2 "$URL/health" >/dev/null 2>&1; then
+  echo "Something is already serving on $URL - stop it first (it also holds VRAM)."; exit 1
+fi
+
+OUT="${TUNE_DIR:-$HERE/docs/tuning}/$PROFILE/$(date +%Y-%m-%d_%H%M)"
+mkdir -p "$OUT"
+RESULTS="$OUT/bench.jsonl"; SERVER="$OUT/server.jsonl"; DECISIONS="$OUT/decisions.txt"
+exec > >(tee -a "$OUT/autotune.log") 2>&1
+note() { echo "$*" | tee -a "$DECISIONS"; }
+echo "== autotune $PROFILE -> $OUT (stages $STAGES, reps $REPS)"
+
+# ---- context of this run (for comparing runs later) ----------------------------------------------
+read_sys() { cat "$1" 2>/dev/null || echo "n/a"; }
+jq -n \
+  --arg profile "$PROFILE" --arg date "$(date -Iseconds)" --arg model "$MODEL" \
+  --arg llama "$("$LLAMA_BIN/llama-server" --version 2>&1 | grep -m1 -i 'version' || echo n/a)" \
+  --arg driver "$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null || echo n/a)" \
+  --arg vram_free "$(nvidia-smi --query-gpu=memory.free --format=csv,noheader 2>/dev/null || echo n/a)" \
+  --arg power_limit "$(nvidia-smi --query-gpu=power.limit --format=csv,noheader 2>/dev/null || echo n/a)" \
+  --arg governor "$(read_sys /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)" \
+  --arg epp "$(read_sys /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference)" \
+  --arg x3d_mode "$(cat /sys/bus/platform/drivers/amd_x3d_vcache/*/amd_x3d_mode 2>/dev/null || echo n/a)" \
+  --arg kernel "$(uname -r)" --arg reps "$REPS" \
+  '$ARGS.named' > "$OUT/context.json"
+
+# ---- llama-bench helper: one configuration per call (llama-bench aborts the whole sweep on OOM) ----
+lazy_args() { [ -n "${1:-}" ] && echo "-lzm $1"; }
+bench_one() {  # bench_one TAG [llama-bench args...]; env BENCH_META = JSON merged into failure rows
+  local tag="$1"; shift
+  local tmp; tmp="$(mktemp)"
+  echo "[bench] $tag: $*"
+  if timeout 1800 "$LLAMA_BIN/llama-bench" -m "$MODEL" -fa 1 -p 4096 -n 128 -r "$REPS" -o jsonl "$@" \
+       >"$tmp" 2>>"$OUT/bench-stderr.log" && [ -s "$tmp" ]; then
+    jq -c --arg tag "$tag" '. + {tag: $tag}' "$tmp" >> "$RESULTS"
+    jq -r '"        \(if .n_gen > 0 then "tg" else "pp" end) \(.avg_ts | floor) tok/s"' "$tmp"
+    rm -f "$tmp"; return 0
+  fi
+  echo "        -> failed (most likely does not fit in VRAM)"
+  jq -nc --arg tag "$tag" --arg args "$*" --argjson meta "${BENCH_META:-{\}}" \
+    '$meta + {tag: $tag, failed: true, args: $args}' >> "$RESULTS"
+  rm -f "$tmp"; return 1
+}
+batch_for() { echo $(( $1 > 4096 ? $1 : 4096 )); }
+
+# ---- stage 1: split x ubatch -------------------------------------------------------------------------
+if has_stage 1; then
+  echo "== stage 1: n-cpu-moe x ubatch"
+  for ub in $UB_LIST; do
+    n=$NCMOE_START; last_ok=""
+    while [ "$n" -ge 0 ]; do
+      # shellcheck disable=SC2046
+      if BENCH_META="{\"n_cpu_moe\":$n,\"n_ubatch\":$ub}" bench_one "split-n$n-ub$ub" \
+           -ngl 999 -ncmoe "$n" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(lazy_args "$LAZY_MODE"); then
+        last_ok=$n; n=$((n - NCMOE_STEP))
+      else
+        break
+      fi
+    done
+    # refine the gap between the last value that fit and the first that didn't
+    if [ -n "$last_ok" ] && [ "$n" -ge 0 ] && [ "$NCMOE_STEP" -gt 2 ]; then
+      m=$((last_ok - 2))
+      # shellcheck disable=SC2046
+      [ "$m" -gt "$n" ] && { BENCH_META="{\"n_cpu_moe\":$m,\"n_ubatch\":$ub}" bench_one "split-n$m-ub$ub" \
+        -ngl 999 -ncmoe "$m" -ub "$ub" -b "$(batch_for "$ub")" -t 16 $(lazy_args "$LAZY_MODE") || true; }
+    fi
+  done
+  read -r NC UB < <("${LIB[@]}" pick-split "$RESULTS")
+  note "# stage 1: best split n-cpu-moe=$NC, ubatch=$UB (llama-bench at empty context)"
+else
+  NC="${NC:?stage 1 skipped: set NC=<n-cpu-moe>}"; UB="${UB:?stage 1 skipped: set UB=<ubatch>}"
+fi
+B="$(batch_for "$UB")"
+
+# ---- stage 2: threads/pinning, then memory modes ------------------------------------------------------
+THREADS_BEST=16; PIN_ARGS=(); LZ="$LAZY_MODE"; LM="$LOAD_MODE"
+if has_stage 2; then
+  echo "== stage 2a: threads / pinning"
+  common=(-ngl 999 -ncmoe "$NC" -ub "$UB" -b "$B")
+  # shellcheck disable=SC2046
+  bench_one threads-16 "${common[@]}" -t 16 $(lazy_args "$LZ") || true
+  read -r VMASK OMASK NPER < <("${LIB[@]}" cpumasks) || true
+  if [ -n "${VMASK:-}" ]; then
+    BOTH="$(printf '0x%x' $((VMASK | OMASK)))"
+    # shellcheck disable=SC2046
+    {
+      bench_one "threads-$NPER-vcache" "${common[@]}" -t "$NPER" -C "$VMASK" --cpu-strict 1 $(lazy_args "$LZ") || true
+      bench_one "threads-$NPER-otherccd" "${common[@]}" -t "$NPER" -C "$OMASK" --cpu-strict 1 $(lazy_args "$LZ") || true
+      [ $QUICK = 1 ] || bench_one "threads-16-strict" "${common[@]}" -t 16 -C "$BOTH" --cpu-strict 1 $(lazy_args "$LZ") || true
+    }
+  fi
+  BEST_T="$("${LIB[@]}" pick-tag "$RESULTS" threads)"
+  case "$BEST_T" in
+    *-vcache)   THREADS_BEST=$NPER; PIN_ARGS=(-C "$VMASK" --cpu-strict 1) ;;
+    *-otherccd) THREADS_BEST=$NPER; PIN_ARGS=(-C "$OMASK" --cpu-strict 1) ;;
+    *-strict)   THREADS_BEST=16;    PIN_ARGS=(-C "$BOTH" --cpu-strict 1) ;;
+    *)          THREADS_BEST=16 ;;
+  esac
+  note "# stage 2a: best threads variant: $BEST_T"
+
+  if [ $QUICK = 0 ]; then
+    echo "== stage 2b: memory modes"
+    tcommon=("${common[@]}" -t "$THREADS_BEST" "${PIN_ARGS[@]}")
+    # shellcheck disable=SC2046
+    bench_one mem-base "${tcommon[@]}" $(lazy_args "$LZ") || true
+    bench_one mem-lazy-off "${tcommon[@]}" -lzm off || true
+    # shellcheck disable=SC2046
+    bench_one mem-load-none "${tcommon[@]}" -lm none $(lazy_args "$LZ") || true
+    BEST_M="$("${LIB[@]}" pick-tag "$RESULTS" mem)"
+    case "$BEST_M" in
+      mem-lazy-off)  LZ=off ;;
+      mem-load-none) LM=none ;;
+    esac
+    note "# stage 2b: best memory mode: $BEST_M"
+  fi
+fi
+
+# ---- server helpers ----------------------------------------------------------------------------------
+SRV_PID=""
+stop_server() {
+  [ -n "$SRV_PID" ] || return 0
+  kill -INT "$SRV_PID" 2>/dev/null || true
+  for _ in $(seq 60); do kill -0 "$SRV_PID" 2>/dev/null || break; sleep 0.5; done
+  kill -9 "$SRV_PID" 2>/dev/null || true
+  wait "$SRV_PID" 2>/dev/null || true
+  SRV_PID=""
+}
+trap stop_server EXIT
+start_server() {  # start_server VARIANT [VAR=value...] ; returns 1 if it dies or never gets healthy
+  local variant="$1"; shift
+  echo "[server] $variant: $*"
+  env "$@" "$HERE/serve.sh" "$PROFILE" "${PIN_ARGS[@]}" > "$OUT/server-$variant.log" 2>&1 &
+  SRV_PID=$!
+  for _ in $(seq 900); do
+    curl -sf -m 2 "$URL/health" >/dev/null 2>&1 && return 0
+    kill -0 "$SRV_PID" 2>/dev/null || { SRV_PID=""; echo "        -> server exited (see server-$variant.log)"; return 1; }
+    sleep 1
+  done
+  echo "        -> not healthy after 15 min"; stop_server; return 1
+}
+measure() {  # measure VARIANT -> prints mean tg tok/s, appends row to server.jsonl
+  "${LIB[@]}" measure "$URL" "$1" "$SERVER" "$PROMPTS" "$LONGFILE" "$REPS"
+}
+server_failed() { jq -nc --arg v "$1" '{variant: $v, failed: true}' >> "$SERVER"; }
+gt() { python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > float(sys.argv[2]) * float(sys.argv[3]) else 1)" "$@"; }
+
+ENV_BASE=(UBATCH="$UB" BATCH="$B" THREADS="$THREADS_BEST" LAZY_MODE="$LZ" LOAD_MODE="$LM" MTP=0)
+FINAL_NCMOE=""   # empty = --fit
+MTP_FINAL=0
+
+# ---- stage 3: real server ------------------------------------------------------------------------------
+if has_stage 3; then
+  echo "== stage 3: server: --fit vs pinned split, then MTP"
+  TG_FIT=0; TG_PIN=0
+  if start_server fit "${ENV_BASE[@]}" N_CPU_MOE=; then
+    TG_FIT="$(measure fit)"; stop_server
+    grep -iE 'fit|n_cpu_moe|offload' "$OUT/server-fit.log" | head -20 > "$OUT/fit-choice.txt" || true
+  else server_failed fit; fi
+
+  PIN_N="$NC"
+  if start_server "pinned-n$PIN_N" "${ENV_BASE[@]}" N_CPU_MOE="$PIN_N"; then
+    TG_PIN="$(measure "pinned-n$PIN_N")"; stop_server
+  else
+    server_failed "pinned-n$PIN_N"; PIN_N=$((NC + 2))   # llama-bench fit at empty context; real context needs room
+    if start_server "pinned-n$PIN_N" "${ENV_BASE[@]}" N_CPU_MOE="$PIN_N"; then
+      TG_PIN="$(measure "pinned-n$PIN_N")"; stop_server
+    else server_failed "pinned-n$PIN_N"; fi
+  fi
+  if gt "$TG_PIN" "$TG_FIT" 1.05; then
+    FINAL_NCMOE="$PIN_N"; note "# stage 3: pinned n-cpu-moe=$PIN_N ($TG_PIN tok/s) beats --fit ($TG_FIT tok/s) by >5%"
+  else
+    note "# stage 3: keep --fit ($TG_FIT tok/s); pinned n-cpu-moe=$PIN_N gave $TG_PIN tok/s"
+  fi
+  TG_BEST="$( [ -n "$FINAL_NCMOE" ] && echo "$TG_PIN" || echo "$TG_FIT")"
+
+  if start_server mtp "${ENV_BASE[@]}" N_CPU_MOE="$FINAL_NCMOE" MTP=1; then
+    TG_MTP="$(measure mtp)"; stop_server
+    if gt "$TG_MTP" "$TG_BEST" 1.03; then MTP_FINAL=1; note "# stage 3: MTP on: $TG_MTP vs $TG_BEST tok/s"
+    else note "# stage 3: MTP off: $TG_MTP vs $TG_BEST tok/s"; fi
+  else server_failed mtp; note "# stage 3: MTP failed to start (see server-mtp.log)"; fi
+fi
+
+# ---- stage 4: quality ------------------------------------------------------------------------------------
+if has_stage 4; then
+  echo "== stage 4: quality prompts"
+  if start_server final "${ENV_BASE[@]}" N_CPU_MOE="$FINAL_NCMOE" MTP="$MTP_FINAL"; then
+    "${LIB[@]}" quality "$URL" "$OUT/quality" "$PROMPTS" || echo "quality run failed"
+    stop_server
+  fi
+fi
+
+# ---- optional: llama.cpp's MoE-cache tuner -----------------------------------------------------------------
+if [ $MOE_CACHE = 1 ] && [ -f "$LLAMA_SRC/scripts/moe-cache-tune.py" ]; then
+  echo "== optional: moe-cache-tune.py (experimental, see $LLAMA_SRC/docs/moe-cache.md)"
+  python3 "$LLAMA_SRC/scripts/moe-cache-tune.py" -- "$LLAMA_BIN/llama-server" -m "$MODEL" -c "${CTX:-65536}" \
+    -ngl 999 --n-cpu-moe "${FINAL_NCMOE:-$NC}" -ub "$UB" -b "$B" -t "$THREADS_BEST" "${PIN_ARGS[@]}" \
+    > "$OUT/moe-cache.txt" 2>&1 || echo "moe-cache-tune failed (see moe-cache.txt)"
+fi
+
+# ---- suggested profile lines ----------------------------------------------------------------------------
+{
+  echo
+  echo "# --- suggested lines for profiles/$PROFILE.conf ---"
+  echo "UBATCH=$UB"
+  echo "BATCH=$B"
+  echo "THREADS=$THREADS_BEST"
+  [ ${#PIN_ARGS[@]} -gt 0 ] && echo "EXTRA_ARGS=(${PIN_ARGS[*]})"
+  [ "$LZ" != "$LAZY_MODE" ] && echo "LAZY_MODE=$LZ"
+  [ "$LM" != "$LOAD_MODE" ] && echo "LOAD_MODE=$LM"
+  if [ -n "$FINAL_NCMOE" ]; then echo "N_CPU_MOE=$FINAL_NCMOE"; else echo "# N_CPU_MOE stays empty (--fit)"; fi
+  echo "MTP=$MTP_FINAL"
+} >> "$DECISIONS"
+"${LIB[@]}" report "$OUT"
+echo "== done. Read $OUT/summary.md"

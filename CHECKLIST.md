@@ -69,6 +69,8 @@ local-llm/
 
 ## 5. Tune for speed (do once per model/quant)
 
+**Automated:** `scripts/autotune.sh` runs all of the steps below unattended (about 1–2 h, `--quick` about 40 min). Stop the server and close the browser first. It writes `docs/tuning/qwen4/<date>/summary.md` with tables, the winners and suggested profile lines. It never changes the profile itself. The manual steps below are for understanding the results or trying something specific.
+
 Speed depends mostly on how many expert layers fit on the GPU. By default `--fit` works this out at every start, keeping `FIT_TARGET` MiB (1536, set in `config.sh`) free for the desktop. That's a good baseline. Only replace it if a measurement is clearly better.
 
 - [ ] Optional, **before the first download**: `~/models` is on btrfs with zstd compression. GGUFs barely compress, and the n-gram table is read in small random pieces, so turn compression off for that folder (checksums stay on):

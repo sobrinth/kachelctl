@@ -1,0 +1,43 @@
+# Fixed prompt set for speed and quality checks (used by scripts/autotune.sh, later `kachelctl quality`).
+# check.regex: every pattern must match the answer (case-insensitive) -> pass/fail
+# check.json = true: the answer must be valid JSON (code fences allowed, but noted)
+# no check: saved for manual review
+
+[speed]
+# Fixed-length output for comparable tok/s: thinking off, temperature 0, capped length.
+text = "Explain in detail how a hash map works internally: hashing, collision handling, resizing and complexity. Use at least 600 words."
+max_tokens = 512
+
+[[prompt]]
+id = "reasoning"
+think = true
+text = "How many times does the digit 7 appear when writing all integers from 1 to 1000?"
+check = { regex = ['\b300\b'] }
+
+[[prompt]]
+id = "reasoning-nothink"
+think = false
+text = "How many times does the digit 7 appear when writing all integers from 1 to 1000?"
+check = { regex = ['\b300\b'] }
+
+[[prompt]]
+id = "facts-cantons"
+think = true
+text = "Which Swiss cantons border Italy?"
+check = { regex = ['valais|wallis', 'ticino|tessin', 'graub(ü|u)nden|grisons'] }
+
+[[prompt]]
+id = "format-json"
+think = false
+text = "Give three programming languages created before 1980 as a JSON array of objects with keys name, year. Output only JSON."
+check = { json = true }
+
+[[prompt]]
+id = "code-rust"
+think = true
+text = "Write a Rust function that parses a duration like \"1h30m15s\" into seconds, returning an error for invalid input. Include unit tests."
+
+[[prompt]]
+id = "german"
+think = false
+text = "Erkläre in drei Sätzen auf Deutsch, was ein Mixture-of-Experts-Modell ist."

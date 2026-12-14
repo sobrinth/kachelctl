@@ -5,3 +5,5 @@
 /build/
 .env
 *.local.*
+# autotune: keep results (jsonl, summary, quality answers), not raw logs
+docs/tuning/**/*.log
