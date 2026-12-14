@@ -18,7 +18,7 @@ PROFILE_FILE="$HERE/profiles/$PROFILE.conf"
 [ -f "$PROFILE_FILE" ] || { echo "no such profile: $PROFILE_FILE"; ls "$HERE/profiles"; exit 1; }
 
 # ---- defaults (a profile overrides these; env overrides the profile) ---------
-_env_snapshot="$(declare -p $(compgen -v) 2>/dev/null | grep -E '^declare -[-x]+ (CTX|N_CPU_MOE|THREADS|KV_TYPE|FLASH_ATTN|MTP|MTP_DRAFT|TEMP|TOP_P|TOP_K|MIN_P|PRESENCE_PENALTY|REPEAT_PENALTY|REASONING|REASONING_EFFORT|REASONING_BUDGET|LAZY_MODE|LOAD_MODE|BATCH|UBATCH|FIT_TARGET|ALIAS|MODEL|MMPROJ)=' || true)"
+_env_snapshot="$(declare -p $(compgen -v) 2>/dev/null | grep -E '^declare -[-x]+ (CTX|N_CPU_MOE|THREADS|KV_TYPE|FLASH_ATTN|MTP|MTP_DRAFT|TEMP|TOP_P|TOP_K|MIN_P|PRESENCE_PENALTY|REPEAT_PENALTY|REASONING|REASONING_EFFORT|REASONING_BUDGET|REASONING_BUDGET_MESSAGE|LAZY_MODE|LOAD_MODE|BATCH|UBATCH|FIT_TARGET|ALIAS|MODEL|MMPROJ)=' || true)"
 MODEL=""                # path or glob below $MODELS_DIR; for split models point at the -00001-of- file
 MMPROJ=""               # optional vision projector (image input)
 ALIAS="local"           # model name shown to API clients
@@ -36,6 +36,7 @@ MTP_DRAFT=2             # tokens drafted per step when MTP=1
 REASONING="on"          # thinking: on | off | auto
 REASONING_EFFORT="default"   # default | low | high | xhigh  (template-dependent)
 REASONING_BUDGET=-1     # max thinking tokens, -1 = unlimited
+REASONING_BUDGET_MESSAGE=""   # inserted before the end of thinking when the budget runs out (lets it wrap up)
 TEMP=1.0; TOP_P=0.95; TOP_K=20; MIN_P=0.0; PRESENCE_PENALTY=0.0; REPEAT_PENALTY=1.0
 EXTRA_ARGS=()
 
@@ -83,6 +84,7 @@ args=(
 [ -n "$LOAD_MODE" ] && args+=(--load-mode "$LOAD_MODE")
 [ -n "$BATCH" ] && args+=(-b "$BATCH")
 [ -n "$UBATCH" ] && args+=(-ub "$UBATCH")
+[ -n "$REASONING_BUDGET_MESSAGE" ] && args+=(--reasoning-budget-message "$REASONING_BUDGET_MESSAGE")
 if [ -n "$N_CPU_MOE" ]; then
   # manual GPU/CPU split: everything on GPU except the experts of the first N layers
   args+=(--fit off -ngl 999 --n-cpu-moe "$N_CPU_MOE")
