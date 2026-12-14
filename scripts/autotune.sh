@@ -245,11 +245,23 @@ if has_stage 3; then
   fi
   TG_BEST="$( [ -n "$FINAL_NCMOE" ] && echo "$TG_PIN" || echo "$TG_FIT")"
 
-  if start_server mtp "${ENV_BASE[@]}" N_CPU_MOE="$FINAL_NCMOE" MTP=1; then
-    TG_MTP="$(measure mtp)"; stop_server
-    if gt "$TG_MTP" "$TG_BEST" 1.03; then MTP_FINAL=1; note "# stage 3: MTP on: $TG_MTP vs $TG_BEST tok/s"
-    else note "# stage 3: MTP off: $TG_MTP vs $TG_BEST tok/s"; fi
-  else server_failed mtp; note "# stage 3: MTP failed to start (see server-mtp.log)"; fi
+  # MTP needs extra VRAM (draft context + compute buffers): with a pinned split, retry with more CPU layers
+  MTP_TRIES=("$FINAL_NCMOE"); [ -n "$FINAL_NCMOE" ] && MTP_TRIES+=("$((FINAL_NCMOE + 2))" "$((FINAL_NCMOE + 4))")
+  MTP_DONE=0
+  for mn in "${MTP_TRIES[@]}"; do
+    v="mtp${mn:+-n$mn}"
+    if start_server "$v" "${ENV_BASE[@]}" N_CPU_MOE="$mn" MTP=1; then
+      TG_MTP="$(measure "$v")"; stop_server; MTP_DONE=1
+      if gt "$TG_MTP" "$TG_BEST" 1.03; then
+        MTP_FINAL=1; FINAL_NCMOE="$mn"; note "# stage 3: MTP on ($v): $TG_MTP vs $TG_BEST tok/s"
+      else
+        note "# stage 3: MTP off: $v gave $TG_MTP vs $TG_BEST tok/s"
+      fi
+      break
+    fi
+    server_failed "$v"
+  done
+  [ $MTP_DONE = 1 ] || note "# stage 3: MTP failed to start with ${MTP_TRIES[*]:-fit} (see server-mtp*.log)"
 fi
 
 # ---- stage 4: quality ------------------------------------------------------------------------------------

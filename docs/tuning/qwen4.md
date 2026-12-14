@@ -2,6 +2,21 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-14: autotune run 2 ([report](qwen4/2026-12-14_2259/summary.md))
+
+Measurements are trustworthy now: control re-run drift 1.3% (run 1: 13%), thanks to `load-none`. Caveat: the same
+config measured 69.2 tok/s in stage 1 and 65.4 a few minutes later in stage 2 (~5%, possibly thermal), so
+differences under ~5% count as ties.
+
+| Finding | Decision |
+|---|---|
+| ubatch 2048 vs 512: pp 4540 vs 2374 (×1.9), tg 69.2 vs 69.3 | **adopted** `UBATCH=2048 BATCH=4096` |
+| real server, 64k ctx: pinned `n-cpu-moe` 24: 64.0 tok/s (prose and code) vs `--fit` 59.6; `--fit` now offloads from layer 13.5 (bigger batch buffers) | **adopted** `N_CPU_MOE=24` (+7%, and the same on every start) |
+| threads: 16 / 16 pinned / 8 V-cache / 8 other CCD all within 64.3–67.1 | **keep 16 threads, no pinning**; run 1's V-cache "win" was noise |
+| lazy-mode off: tg same, pp +2.5%, +11.5 GB resident RAM | keep `on` (within noise) |
+| mmap vs load-none re-confirmed: pp 2623 vs 4416 | `LOAD_MODE=none` stays |
+| MTP: server OOM'd with pinned 24 + MTP buffers (~620 MB) | open: autotune now retries MTP with +2/+4 CPU layers |
+
 ## 2026-12-14: autotune run 1 ([report](qwen4/2026-12-14_2243/summary.md))
 
 **Measurement noise:** the identical config (8 threads on the V-cache CCD, mmap) gave 75.1 and 66.1 tok/s one minute
