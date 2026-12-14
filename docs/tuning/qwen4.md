@@ -2,6 +2,13 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-14: autotune stage 3 re-run ([report](qwen4/2026-12-14_2311/summary.md))
+
+Confirms run 2: pinned 24: 63.4 / 64.3 tok/s (prose/code) vs `--fit` 59.4 / 59.1. MTP with pinned 24 OOM'd at
+start; with 26 it started, then crashed on the first request: the cuBLAS workspace is allocated lazily
+(`cudaMalloc ... cublas_workspaces: out of memory`), so "the server started" is not "it fits". Autotune now counts a
+crash under load as a failure and keeps stepping up (24..30, then `--fit`). Next: stage 5 (context size) and MTP.
+
 ## 2026-12-14: autotune run 2 ([report](qwen4/2026-12-14_2259/summary.md))
 
 Measurements are trustworthy now: control re-run drift 1.3% (run 1: 13%), thanks to `load-none`. Caveat: the same

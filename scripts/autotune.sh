@@ -13,6 +13,10 @@
 #   2  llama-bench: threads / pinning to the V-cache CCD, then memory modes (lazy-mode, load-mode)
 #   3  real server: automatic split (--fit) vs pinned split, then MTP on/off; prompt-cache check
 #   4  quality prompts (prompts/quality.toml) on the winning config, auto-graded where possible
+#   5  context size: for CTX_LIST x KV_LIST find the tightest split that survives a real server under load,
+#      plus generation speed at increasing depth; recommends the largest context >= CTX_MIN (128k) within
+#      CTX_TOLERANCE (10%) of the fastest; if none is, the fastest at CTX_MIN
+#      (opt-in: --stages 1,2,3,4,5 or e.g. NC=24 UB=2048 ... --stages 5)
 # Before starting: stop any running server, close VRAM-heavy apps (browser), don't use the PC meanwhile.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -210,7 +214,23 @@ start_server() {  # start_server VARIANT [VAR=value...] ; returns 1 if it dies o
 measure() {  # measure VARIANT -> prints mean tg tok/s, appends row to server.jsonl
   "${LIB[@]}" measure "$URL" "$1" "$SERVER" "$PROMPTS" "$LONGFILE" "$REPS"
 }
-server_failed() { jq -nc --arg v "$1" '{variant: $v, failed: true}' >> "$SERVER"; }
+server_failed() {
+  jq -nc --arg v "$1" --arg r "${2:-failed to start}" '{variant: $v, failed: true, reason: $r}' >> "$SERVER"
+}
+# run_variant VARIANT [VAR=value...]: start, measure under load, stop. Prints tg tok/s.
+# Returns 1 if the server does not start OR crashes during the measurement (e.g. CUDA buffers such as the
+# cuBLAS workspace are allocated lazily on first use, so "it started" does not mean "it fits").
+run_variant() {
+  local v="$1"; shift
+  if ! start_server "$v" "$@" >&2; then server_failed "$v" "failed to start"; return 1; fi
+  local tg
+  if ! tg="$(measure "$v")"; then
+    echo "        -> crashed under load (see server-$v.log)" >&2
+    stop_server; server_failed "$v" "crashed under load"; return 1
+  fi
+  stop_server
+  echo "$tg"
+}
 gt() { python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > float(sys.argv[2]) * float(sys.argv[3]) else 1)" "$@"; }
 
 ENV_BASE=(UBATCH="$UB" BATCH="$B" THREADS="$THREADS_BEST" LAZY_MODE="$LZ" LOAD_MODE="$LM" MTP=0)
@@ -225,19 +245,14 @@ if has_stage 3; then
   # shellcheck disable=SC2046
   "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "${CTX:-65536}" -ub "$UB" -b "$B" -fitt "${FIT_TARGET_DEFAULT:-1536}" \
     $(mem_args "$LZ" "$LM") > "$OUT/fit-choice.txt" 2>&1 || true
-  if start_server fit "${ENV_BASE[@]}" N_CPU_MOE=; then
-    TG_FIT="$(measure fit)"; stop_server
-  else server_failed fit; fi
+  TG_FIT="$(run_variant fit "${ENV_BASE[@]}" N_CPU_MOE=)" || TG_FIT=0
 
+  # llama-bench fitted at an empty context; the real context needs room: step up until it survives load
   PIN_N="$NC"
-  if start_server "pinned-n$PIN_N" "${ENV_BASE[@]}" N_CPU_MOE="$PIN_N"; then
-    TG_PIN="$(measure "pinned-n$PIN_N")"; stop_server
-  else
-    server_failed "pinned-n$PIN_N"; PIN_N=$((NC + 2))   # llama-bench fit at empty context; real context needs room
-    if start_server "pinned-n$PIN_N" "${ENV_BASE[@]}" N_CPU_MOE="$PIN_N"; then
-      TG_PIN="$(measure "pinned-n$PIN_N")"; stop_server
-    else server_failed "pinned-n$PIN_N"; fi
-  fi
+  for pn in "$NC" "$((NC + 2))" "$((NC + 4))"; do
+    if TG_PIN="$(run_variant "pinned-n$pn" "${ENV_BASE[@]}" N_CPU_MOE="$pn")"; then PIN_N="$pn"; break; fi
+    TG_PIN=0
+  done
   if gt "$TG_PIN" "$TG_FIT" 1.05; then
     FINAL_NCMOE="$PIN_N"; note "# stage 3: pinned n-cpu-moe=$PIN_N ($TG_PIN tok/s) beats --fit ($TG_FIT tok/s) by >5%"
   else
@@ -245,23 +260,25 @@ if has_stage 3; then
   fi
   TG_BEST="$( [ -n "$FINAL_NCMOE" ] && echo "$TG_PIN" || echo "$TG_FIT")"
 
-  # MTP needs extra VRAM (draft context + compute buffers): with a pinned split, retry with more CPU layers
-  MTP_TRIES=("$FINAL_NCMOE"); [ -n "$FINAL_NCMOE" ] && MTP_TRIES+=("$((FINAL_NCMOE + 2))" "$((FINAL_NCMOE + 4))")
+  # MTP needs extra VRAM (draft context, buffers, lazily allocated cuBLAS workspace): with a pinned split,
+  # retry with more CPU layers, finally with --fit (which accounts for the draft context)
+  MTP_TRIES=()
+  [ -n "$FINAL_NCMOE" ] && MTP_TRIES+=("$FINAL_NCMOE" "$((FINAL_NCMOE + 2))" "$((FINAL_NCMOE + 4))" "$((FINAL_NCMOE + 6))")
+  MTP_TRIES+=("")
   MTP_DONE=0
   for mn in "${MTP_TRIES[@]}"; do
-    v="mtp${mn:+-n$mn}"
-    if start_server "$v" "${ENV_BASE[@]}" N_CPU_MOE="$mn" MTP=1; then
-      TG_MTP="$(measure "$v")"; stop_server; MTP_DONE=1
+    v="mtp-${mn:+n$mn}"; [ -z "$mn" ] && v="mtp-fit"
+    if TG_MTP="$(run_variant "$v" "${ENV_BASE[@]}" N_CPU_MOE="$mn" MTP=1)"; then
+      MTP_DONE=1
       if gt "$TG_MTP" "$TG_BEST" 1.03; then
         MTP_FINAL=1; FINAL_NCMOE="$mn"; note "# stage 3: MTP on ($v): $TG_MTP vs $TG_BEST tok/s"
       else
-        note "# stage 3: MTP off: $v gave $TG_MTP vs $TG_BEST tok/s"
+        note "# stage 3: MTP off: $v gave $TG_MTP vs $TG_BEST tok/s without MTP"
       fi
       break
     fi
-    server_failed "$v"
   done
-  [ $MTP_DONE = 1 ] || note "# stage 3: MTP failed to start with ${MTP_TRIES[*]:-fit} (see server-mtp*.log)"
+  [ $MTP_DONE = 1 ] || note "# stage 3: MTP did not run with any split (see server-mtp-*.log)"
 fi
 
 # ---- stage 4: quality ------------------------------------------------------------------------------------
@@ -270,6 +287,52 @@ if has_stage 4; then
   if start_server final "${ENV_BASE[@]}" N_CPU_MOE="$FINAL_NCMOE" MTP="$MTP_FINAL"; then
     "${LIB[@]}" quality "$URL" "$OUT/quality" "$PROMPTS" || echo "quality run failed"
     stop_server
+  fi
+fi
+
+# ---- stage 5: context size --------------------------------------------------------------------------------
+CTX_PICK=""
+if has_stage 5; then
+  echo "== stage 5: context size"
+  CTX_LIST="${CTX_LIST:-65536 131072 262144}"
+  KV_LIST="${KV_LIST:-f16 q8_0}"
+  N_REF="${FINAL_NCMOE:-$NC}"
+  CTXJ="$OUT/ctx.jsonl"
+  # 5a: generation/prompt speed at increasing depth (how much a filling context slows things down)
+  # shellcheck disable=SC2046
+  # (q8_0 KV and 3 more CPU layers so a 128k-deep cache fits; the trend matters here, not the absolute value)
+  bench_one depth -ngl 999 -ncmoe "$((N_REF + 3))" -ub "$UB" -b "$B" -t "$THREADS_BEST" "${PIN_ARGS[@]}" \
+    -ctk q8_0 -ctv q8_0 -d "${DEPTHS:-0,16384,65536,126976}" $(mem_args "$LZ" "$LM") || true
+
+  # 5b: per context size and KV type: --fit's estimate as a starting point, then the tightest pinned split
+  # that survives a real server under load (speed prompts + long prompt)
+  for ctx in $CTX_LIST; do
+    for kv in $KV_LIST; do
+      fp="$OUT/fit-c$ctx-$kv.txt"
+      # shellcheck disable=SC2046
+      "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "$ctx" -ub "$UB" -b "$B" -ctk "$kv" -ctv "$kv" \
+        -fitt "${FIT_TARGET_DEFAULT:-1536}" $(mem_args "$LZ" "$LM") > "$fp" 2>&1 || true
+      read -r FIT_L FIT_NGL < <("${LIB[@]}" fit-layers "$fp")
+      if [ "$FIT_L" = fail ]; then
+        note "# stage 5: ctx=$ctx kv=$kv: llama-fit-params failed (see $(basename "$fp"))"; continue
+      fi
+      # observed: the tightest working split is ~3 layers below --fit's estimate (fit keeps a 1.5 GB margin)
+      start="$(python3 -I -c 'import sys, math; print(max(0, math.floor(float(sys.argv[1])) - 3))' "$FIT_L")"
+      ok=0
+      for n in $(seq "$start" $((start + 6))); do
+        v="ctx$ctx-$kv-n$n"
+        if TG="$(run_variant "$v" "${ENV_BASE[@]}" MTP="$MTP_FINAL" CTX="$ctx" KV_TYPE="$kv" N_CPU_MOE="$n")"; then
+          jq -nc --argjson ctx "$ctx" --arg kv "$kv" --argjson fit "$FIT_L" --arg ngl "$FIT_NGL" --argjson n "$n" \
+            --arg v "$v" --argjson tg "$TG" '{ctx:$ctx, kv:$kv, fit_layers:$fit, fit_ngl:$ngl, n:$n, variant:$v, tg:$tg}' >> "$CTXJ"
+          ok=1; break
+        fi
+      done
+      [ $ok = 1 ] || note "# stage 5: ctx=$ctx kv=$kv: no split from $start to $((start + 6)) survived"
+    done
+  done
+  if [ -s "$CTXJ" ] && read -r PC_CTX PC_KV PC_N PC_TG < <("${LIB[@]}" pick-ctx "$CTXJ" "${CTX_TOLERANCE:-0.10}" "${CTX_MIN:-131072}"); then
+    CTX_PICK=1
+    note "# stage 5: largest context >= ${CTX_MIN:-131072} within ${CTX_TOLERANCE:-0.10} of the best speed: ctx=$PC_CTX kv=$PC_KV n-cpu-moe=$PC_N ($PC_TG tok/s)"
   fi
 fi
 
@@ -291,8 +354,15 @@ fi
   [ ${#PIN_ARGS[@]} -gt 0 ] && echo "EXTRA_ARGS=(${PIN_ARGS[*]})"
   [ "$LZ" != "$LAZY_MODE" ] && echo "LAZY_MODE=$LZ"
   [ "$LM" != "$LOAD_MODE" ] && echo "LOAD_MODE=$LM"
-  if [ -n "$FINAL_NCMOE" ]; then echo "N_CPU_MOE=$FINAL_NCMOE"; else echo "# N_CPU_MOE stays empty (--fit)"; fi
+  if ! has_stage 3; then echo "# N_CPU_MOE: stage 3 not run"
+  elif [ -n "$FINAL_NCMOE" ]; then echo "N_CPU_MOE=$FINAL_NCMOE"; else echo "# N_CPU_MOE stays empty (--fit)"; fi
   echo "MTP=$MTP_FINAL"
+  if [ -n "$CTX_PICK" ]; then
+    echo "# context (stage 5): use these instead of the N_CPU_MOE above for the long-context setup"
+    echo "CTX=$PC_CTX"
+    echo "KV_TYPE=$PC_KV"
+    echo "N_CPU_MOE=$PC_N"
+  fi
 } >> "$DECISIONS"
 "${LIB[@]}" report "$OUT"
 echo "== done. Read $OUT/summary.md"

@@ -1,0 +1,3 @@
+{"variant": "fit", "tg_mean": 59.41270774536755, "tg_stdev": 0.5277353194833081, "tg_code_mean": 59.13350581904903, "tg_code_stdev": 0.2585298359510935, "pp_long": 3034.657240202928, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": null}
+{"variant": "pinned-n24", "tg_mean": 63.44510054206678, "tg_stdev": 0.35072209488103173, "tg_code_mean": 64.3089398036091, "tg_code_stdev": 0.4937804292925318, "pp_long": 3188.9320667151455, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": null}
+{"variant":"mtp-n24","failed":true}

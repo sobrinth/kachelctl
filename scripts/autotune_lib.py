@@ -8,6 +8,8 @@ Subcommands:
   score-tag   RESULTS TAG          print "<tg> <pp>" for a tag
   measure     URL VARIANT OUT PROMPTS LONGFILE RUNS    speed + prompt-cache test against a running server
   quality     URL OUTDIR PROMPTS   run the quality prompts, grade them, write answers to OUTDIR
+  fit-layers  FILE                 print "<cpu_layers> <ngl>" from llama-fit-params output ("fail" if none)
+  pick-ctx    CTXJSONL TOL [MIN]   print "<ctx> <kv> <n> <tg>": largest context >= MIN within TOL of the best tg
   report      DIR                  write DIR/summary.md
 """
 
@@ -199,6 +201,51 @@ def cmd_quality(url, outdir, prompts):
     (out / "results.json").write_text(json.dumps(results, indent=2))
 
 
+# ---------------------------------------------------------------------------- context stage
+def cmd_fit_layers(path):
+    """Count expert layers llama-fit-params put on the CPU (partial layers as thirds: gate/up/down)."""
+    txt = Path(path).read_text() if Path(path).exists() else ""
+    ngl = re.search(r"-ngl (\d+)", txt)
+    if not ngl:
+        print("fail -")
+        return
+    ot = re.search(r'-ot "([^"]+)"', txt)
+    layers = 0.0
+    for part in (ot.group(1).split(",") if ot else []):
+        m = re.match(r"blk\\\.(\d+)\\\.ffn_(.*)=CPU", part)
+        if not m:
+            continue
+        names = set(re.findall(r"gate_up|gate|up|down", m.group(2)))
+        if "gate_up" in names:
+            names |= {"gate", "up"}
+        layers += len(names & {"gate", "up", "down"}) / 3
+    print(f"{layers:.2f} {ngl.group(1)}")
+
+
+def cmd_pick_ctx(path, tolerance, ctx_min="0"):
+    """Largest context (>= ctx_min) whose tg is within tolerance of the fastest result; if none is,
+    the fastest result at ctx_min. f16 KV preferred unless the quantized cache is >3% faster."""
+    rows = load_rows(path)
+    if not rows:
+        sys.exit("no context results")
+    tol, cmin = float(tolerance), int(ctx_min)
+    top = max(r["tg"] for r in rows)
+    ok = [r for r in rows if r["ctx"] >= cmin and r["tg"] >= top * (1 - tol)]
+    if not ok:
+        at_min = [r for r in rows if r["ctx"] >= cmin]
+        if not at_min:
+            sys.exit("no result at the minimum context")
+        smallest = min(r["ctx"] for r in at_min)
+        ok = [r for r in at_min if r["ctx"] == smallest]
+    best_ctx = max(r["ctx"] for r in ok)
+    cands = [r for r in ok if r["ctx"] == best_ctx]
+    pick = max(cands, key=lambda r: r["tg"])
+    f16 = [r for r in cands if r["kv"] == "f16"]
+    if f16 and f16[0]["tg"] >= pick["tg"] * 0.97:
+        pick = f16[0]
+    print(pick["ctx"], pick["kv"], pick["n"], f'{pick["tg"]:.2f}')
+
+
 # ---------------------------------------------------------------------------- report
 def table(headers, rows):
     lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
@@ -241,7 +288,7 @@ def cmd_report(d):
         rows = []
         for r in server:
             if r.get("failed"):
-                rows.append([r["variant"], "failed to start", "", "", "", ""])
+                rows.append([r["variant"], r.get("reason", "failed"), "", "", "", "", ""])
                 continue
             acc = r.get("mtp_accept")
             code = f'{r["tg_code_mean"]:.1f} ± {r["tg_code_stdev"]:.1f}' if "tg_code_mean" in r else "-"
@@ -251,6 +298,28 @@ def cmd_report(d):
         md += [table(["variant", "tg prose tok/s", "tg code tok/s", "pp tok/s (long)", "prompt tok",
                       "2nd run prompt tok", "MTP accept"], rows), ""]
         md += ["*2nd run prompt tok* far below *prompt tok* means the prompt cache works.", ""]
+
+    depth = [r for r in bench if r.get("tag") == "depth" and not r.get("failed")]
+    if depth:
+        by = defaultdict(dict)
+        for r in depth:
+            by[r.get("n_depth", 0)]["tg" if r.get("n_gen", 0) > 0 else "pp"] = r.get("avg_ts", 0.0)
+        base = by.get(0, {}).get("tg")
+        rows = [[k, f'{v.get("tg", 0):.1f}', f'{v.get("tg", 0) / base:.0%}' if base else "-", f'{v.get("pp", 0):.0f}']
+                for k, v in sorted(by.items())]
+        md += ["## Stage 5a: speed vs. filled context (llama-bench, q8_0 KV, split +3)", "",
+               table(["context depth (tokens)", "tg tok/s", "vs empty", "pp tok/s"], rows), ""]
+    ctxrows = load_rows(d / "ctx.jsonl")
+    if ctxrows:
+        srv = {r["variant"]: r for r in server if not r.get("failed")}
+        rows = []
+        for r in sorted(ctxrows, key=lambda r: (r["ctx"], r["kv"])):
+            m = srv.get(r["variant"], {})
+            rows.append([r["ctx"], r["kv"], r["fit_layers"], r["n"], f'{m.get("tg_mean", 0):.1f}',
+                         f'{m.get("tg_code_mean", 0):.1f}', f'{m.get("pp_long", 0):.0f}'])
+        md += ["## Stage 5b: context size (real server, tightest split that survived load)", "",
+               table(["ctx", "KV", "--fit CPU layers", "n-cpu-moe used", "tg prose", "tg code", "pp long"], rows),
+               "", "*tg* here is at a short context; combine with stage 5a for long conversations.", ""]
 
     q = d / "quality" / "results.json"
     if q.exists():
@@ -272,6 +341,7 @@ def main():
     fn = {
         "cpumasks": cmd_cpumasks, "pick-split": cmd_pick_split, "pick-tag": cmd_pick_tag,
         "score-tag": cmd_score_tag, "measure": cmd_measure, "quality": cmd_quality, "report": cmd_report,
+        "fit-layers": cmd_fit_layers, "pick-ctx": cmd_pick_ctx,
     }.get(cmd)
     if fn is None:
         sys.exit(__doc__)
