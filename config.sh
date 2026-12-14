@@ -5,3 +5,4 @@ MODELS_DIR="${MODELS_DIR:-$HOME/models}"               # all GGUFs live here, as
 HOST="${HOST:-127.0.0.1}"                               # 0.0.0.0 to reach it from the LAN (then set API_KEY!)
 PORT="${PORT:-8642}"
 API_KEY="${API_KEY:-}"                                  # optional bearer token for the server
+FIT_TARGET_DEFAULT="${FIT_TARGET_DEFAULT:-1536}"         # MiB VRAM --fit keeps free (desktop/browser grow)

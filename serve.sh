@@ -18,17 +18,19 @@ PROFILE_FILE="$HERE/profiles/$PROFILE.conf"
 [ -f "$PROFILE_FILE" ] || { echo "no such profile: $PROFILE_FILE"; ls "$HERE/profiles"; exit 1; }
 
 # ---- defaults (a profile overrides these; env overrides the profile) ---------
-_env_snapshot="$(declare -p $(compgen -v) 2>/dev/null | grep -E '^declare -[-x]+ (CTX|N_CPU_MOE|THREADS|KV_TYPE|FLASH_ATTN|MTP|MTP_DRAFT|TEMP|TOP_P|TOP_K|MIN_P|PRESENCE_PENALTY|REPEAT_PENALTY|REASONING|REASONING_EFFORT|REASONING_BUDGET|LAZY_MODE|PLE_CPU|MODEL|MMPROJ)=' || true)"
+_env_snapshot="$(declare -p $(compgen -v) 2>/dev/null | grep -E '^declare -[-x]+ (CTX|N_CPU_MOE|THREADS|KV_TYPE|FLASH_ATTN|MTP|MTP_DRAFT|TEMP|TOP_P|TOP_K|MIN_P|PRESENCE_PENALTY|REPEAT_PENALTY|REASONING|REASONING_EFFORT|REASONING_BUDGET|LAZY_MODE|LOAD_MODE|BATCH|UBATCH|FIT_TARGET|ALIAS|MODEL|MMPROJ)=' || true)"
 MODEL=""                # path or glob below $MODELS_DIR; for split models point at the -00001-of- file
 MMPROJ=""               # optional vision projector (image input)
 ALIAS="local"           # model name shown to API clients
 CTX=65536               # context window in tokens (model supports up to 1M; costs VRAM)
 N_CPU_MOE=""            # MoE layers whose experts stay in RAM. empty = let --fit decide automatically
 THREADS=16              # CPU threads for the experts in RAM (16 = physical cores of the 7950X3D)
-KV_TYPE="f16"           # KV cache precision: f16 | q8_0 (half the VRAM, tiny quality loss)
+KV_TYPE="f16"           # KV cache precision: f16 | q8_0 (smaller KV; Qwen4 is hybrid, so only its attention layers have KV)
 FLASH_ATTN="auto"       # on | off | auto
-PLE_CPU=1               # Qwen4 n-gram table (per_layer_token_embd) pinned to CPU + mmap; 0 for other models
-LAZY_MODE="on"          # n-gram table: on = read from disk on demand, off = keep resident in RAM
+LAZY_MODE=""             # big embedding tables (Qwen4 n-gram): on = read on demand, off = resident, empty = auto (>4 GiB)
+LOAD_MODE=""             # empty = auto (mmap) | none (pinned RAM copy) | mlock
+BATCH=""; UBATCH=""      # prompt batch sizes; empty = llama.cpp default (2048/512). Try UBATCH=2048 BATCH=4096
+FIT_TARGET="${FIT_TARGET_DEFAULT:-}"   # MiB of VRAM --fit leaves free (desktop headroom); see config.sh
 MTP=0                   # 1 = multi-token-prediction speculative decoding (faster generation, test it)
 MTP_DRAFT=2             # tokens drafted per step when MTP=1
 REASONING="on"          # thinking: on | off | auto
@@ -72,13 +74,18 @@ args=(
   --reasoning "$REASONING" --reasoning-effort "$REASONING_EFFORT" --reasoning-budget "$REASONING_BUDGET"
   --metrics
 )
-# Qwen4's 20B n-gram embedding table: keep it on the CPU side, memory-mapped
-[ "$PLE_CPU" = 1 ] && args+=(-ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode "$LAZY_MODE")
+# NOTE: no -ot for the Qwen4 n-gram table: input-layer tensors always stay on the CPU, and any
+# -ot makes --fit give up (common/fit.cpp), which would put the whole model on the GPU -> OOM.
+[ -n "$LAZY_MODE" ] && args+=(--lazy-mode "$LAZY_MODE")
+[ -n "$LOAD_MODE" ] && args+=(--load-mode "$LOAD_MODE")
+[ -n "$BATCH" ] && args+=(-b "$BATCH")
+[ -n "$UBATCH" ] && args+=(-ub "$UBATCH")
 if [ -n "$N_CPU_MOE" ]; then
   # manual GPU/CPU split: everything on GPU except the experts of the first N layers
   args+=(--fit off -ngl 999 --n-cpu-moe "$N_CPU_MOE")
 else
   args+=(--fit on)   # auto: llama.cpp computes the split from free VRAM
+  [ -n "$FIT_TARGET" ] && args+=(--fit-target "$FIT_TARGET")
 fi
 [ "$MTP" = 1 ] && args+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DRAFT")
 if [ -n "$MMPROJ" ]; then MMPROJ_PATH="$(resolve "$MMPROJ")" && args+=(--mmproj "$MMPROJ_PATH"); fi

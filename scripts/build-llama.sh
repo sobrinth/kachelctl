@@ -52,8 +52,10 @@ cmake_args=(
 # shellcheck disable=SC2206
 [ -n "${CMAKE_EXTRA:-}" ] && cmake_args+=($CMAKE_EXTRA)
 
-cmake -S . -B build "${cmake_args[@]}"
-cmake --build build -j"$(nproc)" --target llama-server llama-cli llama-bench
+# --fresh: re-run configure from scratch so options removed from CMAKE_EXTRA don't linger in the cache
+cmake --fresh -S . -B build "${cmake_args[@]}"
+cmake --build build -j"$(nproc)" --target llama-server llama-cli llama-bench \
+  llama-fit-params llama-perplexity llama-batched-bench
 
 echo
 echo "Built: $LLAMA_BIN/llama-server"

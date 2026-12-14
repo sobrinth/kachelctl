@@ -69,22 +69,25 @@ local-llm/
 
 ## 5. Tune for speed (do once per model/quant)
 
-Speed depends mostly on how many expert layers fit on the GPU.
+Speed depends mostly on how many expert layers fit on the GPU. By default `--fit` works this out at every start, keeping `FIT_TARGET` MiB (1536, set in `config.sh`) free for the desktop. That's a good baseline. Only replace it if a measurement is clearly better.
 
-- [ ] Close VRAM-heavy apps (browser hardware acceleration and games count). The desktop already uses about 1.3 GB.
-- [ ] `scripts/bench.sh`: tries `--n-cpu-moe` = 8…28, i.e. how many of the 40 layers keep their experts in RAM.
-  Runs where too much is on the GPU fail with out-of-memory errors; that's expected. In the table, **tg** is generation speed and **pp** is how fast the prompt is read.
-- [ ] Choose the smallest value that ran and add **+1 or +2** as headroom for the KV cache, which grows with `CTX`. Put it in `profiles/qwen4.conf`:
-  ```bash
-  N_CPU_MOE=20   # example; use your own number
+- [ ] Optional, **before the first download**: `~/models` is on btrfs with zstd compression. GGUFs barely compress, and the n-gram table is read in small random pieces, so turn compression off for that folder (checksums stay on):
+  ```fish
+  btrfs property set ~/models compression none
   ```
-  This disables the automatic fit, so the split is the same on every start. Leave it empty to keep `--fit`.
+- [ ] Close VRAM-heavy apps (browser hardware acceleration and games count). The desktop already uses about 1.3 GB.
+- [ ] Baseline: `./serve.sh`, then `scripts/ask.sh "..."` with a fixed prompt. Note tok/s, and the split `--fit` chose in the server log.
+- [ ] `scripts/bench.sh`: tries `--n-cpu-moe` = 8…28, i.e. how many of the 40 layers keep their experts in RAM. Runs where too much is on the GPU fail with out-of-memory errors; that's expected. In the table, **tg** is generation speed and **pp** is how fast the prompt is read.
+  Only if a fixed value is clearly faster than the `--fit` baseline, put it in `profiles/qwen4.conf` (`N_CPU_MOE=20`, example). This turns off the automatic split, so leave yourself headroom for the context.
+- [ ] Prompt speed (most noticeable with long inputs and agents): `UBATCH_SWEEP="512,2048,4096" scripts/bench.sh`. Larger batches send the CPU-held experts' weights to the GPU once per batch.
+  Put the winner in the profile: `UBATCH=2048 BATCH=4096`.
 - [ ] Try these one at a time, measuring with `scripts/ask.sh` (same prompt each time, look at tok/s):
-  - `MTP=1`: multi-token prediction. The model drafts 2 tokens ahead using its built-in MTP head, which is often noticeably faster. The output shows the accepted/drafted ratio. Keep it if tok/s goes up.
-  - `KV_TYPE=q8_0`: halves the KV cache. Frees VRAM, so you can either lower `N_CPU_MOE` by 1–2 or raise `CTX`.
-  - `LAZY_MODE=off`: keeps the 11.5 GB n-gram table in RAM instead of reading it on demand. You have the RAM; this can help prompt processing.
-  - `THREADS`: compare with `THREADS_SWEEP="8,12,16" scripts/bench.sh`. On the X3D, 8 threads on the V-cache chiplet sometimes beat 16.
-- [ ] Context size: `CTX=65536` is the default. Raise it to `131072`/`262144` when needed (long documents, coding agents); it costs VRAM, so check the split again. Run `./serve.sh qwen4 --fit-print on` to see the memory estimate.
+  - `MTP=1`: the model drafts 2 tokens ahead using its built-in head. The output shows the accepted/drafted ratio. With experts on the CPU, checking the drafts costs more, so keep it only if tok/s goes up. Use it only with `--fit`, which accounts for its memory.
+  - `THREADS`: compare with `THREADS_SWEEP="8,16" scripts/bench.sh`. The V-cache CCD is CPUs 0–7 (plus their SMT siblings 16–23). For pinning, add `EXTRA_ARGS=(-C 0xFF --cpu-strict 1)` with `THREADS=8`.
+  - `LAZY_MODE=off`: keeps the 11.5 GB n-gram table in RAM instead of reading it on demand. You have the RAM.
+  - `KV_TYPE=q8_0`: Qwen4 is a hybrid model, and only its attention layers have a KV cache, so the saving is small. Mostly useful for very long contexts.
+- [ ] Context size: `CTX=65536` is the default. Raise it to `131072`/`262144` when needed (long documents, coding agents). With `--fit`, the split adjusts automatically. Memory estimate without starting: `~/.local/src/llama.cpp/build/bin/llama-fit-params -m <model> -c 131072`.
+- Optional (root): `sudo nvidia-smi -pm 1` (persistence mode) makes the GPU initialise faster at startup.
 
 ## 6. Uncensored models (optional)
 
