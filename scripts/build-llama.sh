@@ -14,7 +14,10 @@ REF="${1:-}"
 
 # --- CUDA toolkit ----------------------------------------------------------
 # Arch's cuda package puts nvcc in /opt/cuda/bin and sets NVCC_CCBIN (a gcc version nvcc accepts).
+_user_ccbin="${NVCC_CCBIN:-}"
 [ -f /etc/profile.d/cuda.sh ] && source /etc/profile.d/cuda.sh
+# your own choice wins, e.g. if nvcc rejects the system gcc:  NVCC_CCBIN=/usr/bin/g++-14 scripts/build-llama.sh
+[ -n "$_user_ccbin" ] && NVCC_CCBIN="$_user_ccbin"
 export PATH="/opt/cuda/bin:$PATH"
 if ! command -v nvcc >/dev/null; then
   echo "nvcc not found. Install the CUDA toolkit first:  sudo pacman -S cuda" >&2

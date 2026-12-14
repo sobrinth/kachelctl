@@ -145,6 +145,6 @@ These are the values recommended by Unsloth/Qwen. Change one value at a time.
 - **`unknown model architecture: qwen4exp`**: llama.cpp is too old. Run `scripts/build-llama.sh`.
 - **CUDA out of memory at startup**: raise `N_CPU_MOE` by 2, or lower `CTX`, or set `KV_TYPE=q8_0`.
 - **Very slow (< 5 tok/s)**: check that `nvidia-smi` shows the process. Check that the build log says `CUDA` (if not, `nvcc` was missing). Check that RAM isn't swapping.
-- **nvcc complains about the gcc version**: run `source /etc/profile.d/cuda.sh` and check that `echo $NVCC_CCBIN` points to a supported gcc (Arch's `cuda` package pulls in the right `gcc`).
+- **nvcc complains about the gcc version** (`unsupported GNU version`; system gcc is 16): `sudo pacman -S gcc14`, then `NVCC_CCBIN=/usr/bin/g++-14 scripts/build-llama.sh`.
 - **A flag is rejected after an update**: llama.cpp renames flags from time to time. Check `llama-server --help` and adjust `serve.sh`.
 - **Reach it from other devices**: `HOST=0.0.0.0 API_KEY=something ./serve.sh`. Don't expose it without an API key.
