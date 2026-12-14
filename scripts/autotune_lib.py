@@ -227,6 +227,10 @@ def cmd_report(d):
             rows += [[k, "failed", ""] for k in fails]
             md += [f"## {title}", "", table(["variant", "tg tok/s", "pp tok/s"], rows), ""]
 
+    fit = d / "fit-choice.txt"
+    if fit.exists() and fit.read_text().strip():
+        tail = "\n".join(fit.read_text().strip().splitlines()[-8:])
+        md += ["## What `--fit` chooses (llama-fit-params)", "", "```", tail, "```", ""]
     if server:
         md += ["## Stage 3: real server (context allocated, speed prompt)", ""]
         rows = []

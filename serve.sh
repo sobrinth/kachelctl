@@ -73,6 +73,9 @@ args=(
   --presence-penalty "$PRESENCE_PENALTY" --repeat-penalty "$REPEAT_PENALTY"
   --reasoning "$REASONING" --reasoning-effort "$REASONING_EFFORT" --reasoning-budget "$REASONING_BUDGET"
   --metrics
+  # only same-origin browser requests (the built-in UI); other websites can't use the API from your browser.
+  # Non-browser clients (Hermes, agents, curl) are not affected by CORS.
+  --cors-origins "${CORS_ORIGINS:-localhost}"
 )
 # NOTE: no -ot for the Qwen4 n-gram table: input-layer tensors always stay on the CPU, and any
 # -ot makes --fit give up (common/fit.cpp), which would put the whole model on the GPU -> OOM.

@@ -41,7 +41,7 @@ PROMPTS="$HERE/prompts/quality.toml"
 LONGFILE="$HERE/CHECKLIST.md"      # ~5k tokens of text for the prompt-processing / prompt-cache test
 
 # ---- profile & model ------------------------------------------------------------------------------
-MODEL=""; LAZY_MODE=""; LOAD_MODE=""
+MODEL=""; LAZY_MODE=""; LOAD_MODE=""; CTX=""
 # shellcheck source=/dev/null
 source "$HERE/profiles/$PROFILE.conf"
 [[ "$MODEL" == /* ]] || MODEL="$MODELS_DIR/$MODEL"
@@ -204,9 +204,12 @@ MTP_FINAL=0
 if has_stage 3; then
   echo "== stage 3: server: --fit vs pinned split, then MTP"
   TG_FIT=0; TG_PIN=0
+  # what --fit will choose (not visible in the server log at default verbosity)
+  # shellcheck disable=SC2046
+  "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "${CTX:-65536}" -ub "$UB" -b "$B" -fitt "${FIT_TARGET_DEFAULT:-1536}" \
+    $(lazy_args "$LZ") > "$OUT/fit-choice.txt" 2>&1 || true
   if start_server fit "${ENV_BASE[@]}" N_CPU_MOE=; then
     TG_FIT="$(measure fit)"; stop_server
-    grep -iE 'fit|n_cpu_moe|offload' "$OUT/server-fit.log" | head -20 > "$OUT/fit-choice.txt" || true
   else server_failed fit; fi
 
   PIN_N="$NC"
