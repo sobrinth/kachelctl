@@ -6,7 +6,7 @@
 # token stays the same. KLD is the standard measure for quantization damage: it sees every token's
 # distribution, so one run says more than many sampled answers.
 #
-# Env: KV_TYPES (default "q8_0"), CTX_CHUNK (chunk size, default 8192: KV errors grow with depth),
+# Env: KV_TYPES (default "f16 q8_0"; f16 vs its own reference = noise floor), CTX_CHUNK (chunk size, default 8192: KV errors grow with depth),
 #      CHUNKS (default 4), CORPUS (text file; default: built from local docs + source code),
 #      N_CPU_MOE (default: profile value), KLD_DIR (reference logits, ~0.5 MB per scored token;
 #      default $MODELS_DIR/.cache/kld, kept outside the repo and the backups)
@@ -18,7 +18,7 @@ PROFILE="${1:-qwen4}"
 source "$HERE/profiles/$PROFILE.conf"
 MODEL_PATH="$MODELS_DIR/$MODEL"
 
-KV_TYPES="${KV_TYPES:-q8_0}"
+KV_TYPES="${KV_TYPES:-f16 q8_0}"   # f16 first = control: run-to-run noise floor (threads, CUDA reductions)
 CHUNK="${CTX_CHUNK:-8192}"
 CHUNKS="${CHUNKS:-4}"
 KLD_DIR="${KLD_DIR:-$MODELS_DIR/.cache/kld}"
@@ -63,7 +63,7 @@ done
 echo "== logs in $OUT"
 cat <<'EOF'
 How to read it (rules of thumb from llama.cpp's quantization work):
-  Mean KLD < 0.005 and "Same top p" > 98%: no practical difference.
+  First subtract the f16-vs-f16 noise floor. Then: mean KLD < 0.005 and "Same top p" > 98%: no practical difference.
   Mean KLD 0.01-0.05: noticeable in long generations (code, other languages first).
   For scale: the 4-bit weight quantization itself is usually a few hundredths of KLD vs BF16.
 EOF
