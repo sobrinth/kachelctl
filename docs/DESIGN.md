@@ -45,7 +45,7 @@ All three use the same `models.toml` entry. The renderer drops flags that the ta
 | mode | command | what runs | for |
 |---|---|---|---|
 | **terminal chat** | `kachelctl run <model>` | `llama-cli` in the foreground, no server | quick local chat, testing a model or quant |
-| **server** | `kachelctl serve [model]` | `llama-server`: **web chat UI** at `http://127.0.0.1:8080` **plus API** on the same port | everyday use, tools, agents |
+| **server** | `kachelctl serve [model]` | `llama-server`: **web chat UI** at `http://127.0.0.1:8642` **plus API** on the same port | everyday use, tools, agents |
 | **terminal client** (later) | `kachelctl chat [model]` | a Rust REPL against a server that is already running | chat in the terminal without loading the model twice |
 
 **API surface** (all provided by llama-server, checked against llama.cpp master on 2026-12-14):
@@ -53,7 +53,7 @@ All three use the same `models.toml` entry. The renderer drops flags that the ta
 - **Anthropic-compatible:** `/v1/messages`.
 - **Operational:** `/health`, `/metrics` (Prometheus), `/slots`.
 
-Tools like Hermes, OpenWebUI, coding agents and editor plugins get base URL `http://127.0.0.1:8080/v1`, an API key (any value, unless `api_key` is set in `harness.toml`) and the model id from `models.toml`. kachelctl does not proxy the API. It only makes sure the right server with the right flags is running. Per-client snippets go in `docs/clients.md`.
+Tools like Hermes, OpenWebUI, coding agents and editor plugins get base URL `http://127.0.0.1:8642/v1`, an API key (any value, unless `api_key` is set in `harness.toml`) and the model id from `models.toml`. kachelctl does not proxy the API. It only makes sure the right server with the right flags is running. Per-client snippets go in `docs/clients.md`.
 
 ### Built to become a systemd service later (no autostart for now)
 
@@ -196,6 +196,7 @@ The `Backend` trait (`build`, `render_single`, `render_router`, `known_flags`, `
 - **Name:** `kachelctl`.
 - **Usage modes:** `run` (terminal chat via llama-cli) and `serve` (web chat UI plus OpenAI- and Anthropic-compatible API on one port). The terminal client `chat` comes later.
 - **API:** whatever llama-server provides, with no proxy of our own. The target clients are Hermes and other OpenAI-compatible tools.
+- **Port:** default `8642`, set once in `harness.toml` (`port`), and every mode, client snippet and the later systemd unit takes it from there. Deliberately not 8080 (llama.cpp, llama-swap and many dev servers use it) and not other LLM tool defaults (Ollama 11434, LM Studio 1234, LiteLLM 4000, Gradio 7860, koboldcpp 5001).
 - **Start:** manual only for now. `serve` is built to be systemd-ready (foreground, signals, journald logs, `sd_notify`), and the unit file comes later.
 
 ## Open questions

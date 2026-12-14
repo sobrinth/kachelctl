@@ -60,11 +60,11 @@ local-llm/
 ## 4. First start
 
 - [ ] `./serve.sh` (profile `qwen4`, thinking on, 64k context, automatic GPU/CPU split with `--fit on`)
-- [ ] Wait for `server is listening on http://127.0.0.1:8080`. The first load reads 36 GB from disk; later loads come from the page cache.
-- [ ] Open **http://127.0.0.1:8080**, the built-in chat UI. Thinking is shown in a collapsible block.
+- [ ] Wait for `server is listening on http://127.0.0.1:8642`. The first load reads 36 GB from disk; later loads come from the page cache.
+- [ ] Open **http://127.0.0.1:8642**, the built-in chat UI. Thinking is shown in a collapsible block.
 - [ ] Quick test from a second terminal: `scripts/ask.sh "Write a haiku about VRAM"`. It prints the thinking, the answer and tokens per second.
 - [ ] Watch `nvidia-smi` (or `nvtop`): VRAM should be close to full, but not swapping.
-- API for other tools: OpenAI-compatible at `http://127.0.0.1:8080/v1`, model name = the profile's `ALIAS`, any API key.
+- API for other tools: OpenAI-compatible at `http://127.0.0.1:8642/v1`, model name = the profile's `ALIAS`, any API key.
 - Stop: `Ctrl+C`. Show the command without running it: `DRY_RUN=1 ./serve.sh`.
 
 ## 5. Tune for speed (do once per model/quant)

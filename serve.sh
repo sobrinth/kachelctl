@@ -7,7 +7,7 @@
 #   CTX=32768 N_CPU_MOE=14 ./serve.sh   # profile variables can also be overridden via env
 #   DRY_RUN=1 ./serve.sh          # only print the command
 #
-# Then open http://127.0.0.1:8080 (built-in chat UI) or use the OpenAI-compatible API at /v1.
+# Then open http://127.0.0.1:8642 (built-in chat UI) or use the OpenAI-compatible API at /v1.
 # Stop with Ctrl+C.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
