@@ -1,0 +1,38 @@
+[
+  {
+    "id": "reasoning",
+    "verdict": "pass",
+    "note": "",
+    "output_tokens": 568
+  },
+  {
+    "id": "reasoning-nothink",
+    "verdict": "pass",
+    "note": "",
+    "output_tokens": 413
+  },
+  {
+    "id": "facts-cantons",
+    "verdict": "pass",
+    "note": "",
+    "output_tokens": 689
+  },
+  {
+    "id": "format-json",
+    "verdict": "pass",
+    "note": "wrapped in code fence",
+    "output_tokens": 56
+  },
+  {
+    "id": "code-rust",
+    "verdict": "manual",
+    "note": "",
+    "output_tokens": 7536
+  },
+  {
+    "id": "german",
+    "verdict": "manual",
+    "note": "",
+    "output_tokens": 133
+  }
+]

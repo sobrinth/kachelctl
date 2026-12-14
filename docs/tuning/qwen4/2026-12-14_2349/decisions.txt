@@ -1,0 +1,7 @@
+
+# --- suggested lines for profiles/qwen4.conf ---
+UBATCH=2048
+BATCH=4096
+THREADS=16
+# N_CPU_MOE: stage 3 not run
+MTP=1
