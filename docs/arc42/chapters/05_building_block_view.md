@@ -1,0 +1,60 @@
+# Building block view
+
+## Level 1: repository and files
+
+```
+local-llm/                      (git; backed up via remote, see chapter 7)
+├── harness.toml                machine settings: paths, port, CUDA arch, threads, fit target, builds
+├── models.toml                 model registry: sources, files, capabilities, flags, variants
+├── kachel.lock                 generated: llama.cpp commits + toolchain, HF revisions + sha256
+├── bench/<model>.jsonl         benchmark history (with build id and machine context)
+├── templates/                  optional chat-template overrides (.jinja), referenced from models.toml
+├── crates/                     the Rust workspace (below)
+├── docs/arc42/                 this documentation
+└── CHECKLIST.md, serve.sh, …   phase 0 (bash), removed in phase 2
+
+~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (rollback without rebuild)
+~/.local/src/llama.cpp/                            llama.cpp git checkout (shared)
+~/models/<org>/<repo>/…                            model files, flat (ADR model store)
+~/.local/state/kachelctl/                          generated router INI, logs, run state
+```
+
+## Level 2: crates
+
+```
+crates/
+  kachelctl/   bin: clap CLI, command wiring, output (human + --json)
+  config/      types for harness.toml / models.toml / kachel.lock; inheritance; validation
+  backend/     Backend trait; llama_cpp implementation
+  hub/         Hugging Face: resolve revision, list files + sha256, download, verify
+  gguf/        minimal GGUF header reader (metadata only)
+```
+
+| Block | Responsibility | Notes |
+|---|---|---|
+| `kachelctl` | Parse commands, load config, call the other crates, print results | Every command has a `--json` output. |
+| `config` | Parse with `deny_unknown_fields`, resolve `inherits` and architecture defaults, check capabilities against args, read/write the lock | Pure: no I/O besides reading and writing files. Fully unit-testable. |
+| `backend` | `trait Backend { build, known_flags, render_single, render_router, health }`. The `llama_cpp` impl knows cmake, the binaries, the INI format and `--completion-bash` | A second engine is a second impl. A "generic" backend (command template with `{model}`/`{port}`) is a cheap option for experiments. |
+| `hub` | HF API (`/api/models/<repo>/revision/<rev>`, tree with LFS sha256), downloads with resume, sha256 verification | Uses the `hf-hub` crate, with token and cache dir passed explicitly (it ignores `HF_TOKEN`/`HF_HOME`). Falls back to the `hf` CLI. |
+| `gguf` | Read architecture, layer/expert counts, native context, chat template, `general.sampling.*` defaults | About 1k LOC, like most orchestrators; header only. |
+
+## Commands
+
+| Command | Purpose | Phase |
+|---|---|---|
+| `build [--build <name>] [--update \| --ref <r> \| --pr <n>]` | Build llama.cpp at the locked commit into its own dir; record commit, cmake flags, nvcc/gcc/driver | 1 |
+| `check` | Validate config: unknown flags for the pinned build, missing files, capability/args consistency, lock drift | 1 |
+| `doctor` | Driver/CUDA/nvcc, sm_120 in the build, `--list-devices`, binary vs lock, free VRAM; findings with stable ids | 1 |
+| `pull [model…] [--update]` | Download locked files and verify sha256; `--update` moves to the newest revision | 2 |
+| `inspect <model\|file>` | GGUF metadata, sizes, recommended sampling (from GGUF or model card) | 2 |
+| `plan <model>` | `llama-fit-params` for the model's args: the split and memory `--fit` would choose | 2 |
+| `run <model>` | Terminal chat via llama-cli (same model entry) | 2 |
+| `serve [model] [--router]` | Start llama-server on :8642, single model by default; supervise; print the command | 2 |
+| `status` | Up/down, loaded models, `/slots`, `/metrics`, VRAM (NVML) | 2 |
+| `ask <model> "…"` | One prompt: thinking, answer, tok/s, MTP acceptance | 2 |
+| `completions <shell>` | clap_complete, including dynamic model ids | 2 |
+| `bench <model> [--sweep k=v,…] [--apply]` | llama-bench sweeps, stored to `bench/*.jsonl` with full context | 3 |
+| `quality <model>` | KL divergence against a reference quant via llama-perplexity; fixed prompt suite (tool-call JSON, thinking split) | 3 |
+| `service install` | Write `~/.config/systemd/user/kachelctl.service` (not enabled) | 5 |
+| `import <file>`, `du`, `gc` | Adopt existing GGUFs into the lock; disk usage; delete files no lock entry references | 5 |
+| later: `chat [model]` | Terminal REPL against the running server | 5 |

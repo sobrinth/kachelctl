@@ -1,0 +1,100 @@
+# Cross-cutting concepts
+
+## Configuration model and layering
+
+Values are resolved from lowest to highest priority:
+
+1. llama.cpp's built-in defaults, and `general.sampling.*` from the GGUF, which llama.cpp reads itself.
+2. `[defaults.args]` in `models.toml`: applies to all models (router `[*]` section).
+3. `[families.<arch>]`: per model family, e.g. recommended sampling for Qwen4. Model cards recommend per family, not
+   per quant (Lemonade's pattern).
+4. The `inherits` chain, then the model entry itself.
+5. CLI overrides (`kachelctl serve qwen4 -- --ctx-size 32768`).
+
+```toml
+[defaults.args]
+jinja = true
+flash-attn = "auto"
+parallel = 1
+metrics = true
+
+[families.qwen4exp.args]          # keyed by GGUF general.architecture
+temp = 1.0
+top-p = 0.95
+top-k = 20
+min-p = 0.0
+
+[models.qwen4]
+description = "Qwen4-35B-A3B, Unsloth UD-Q4_K_XL, thinking on"
+source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q4_K_XL/*"] }
+files = ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]   # first = -m, others = --shard
+build = "stable"
+capabilities = { context = 65536, tools = true, reasoning = true, vision = false }
+args = { ctx-size = 65536, lazy-mode = "on", reasoning = "on" }
+
+[models.qwen4-fast]
+inherits = "qwen4"
+args = { reasoning = "off", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
+```
+
+## Flag validation
+
+- Flags are a free-form `map<String, toml::Value>` rendered as `--key value`. `true` renders as `--key` and `false`
+  as `--no-key`.
+- The set of valid flags comes from `--completion-bash` of the **pinned** build, cached per build. Unknown keys are an
+  error in `check` and a warning on `serve`. Flags the target binary does not take (e.g. server-only flags for
+  llama-cli) are dropped.
+- Value errors (bad enum, out of range) are not caught statically. `check --spawn` starts the binary with
+  `--version` plus the args as a smoke test.
+- Router INI keys must be known flags or preset-only keys (`load-on-startup`, `stop-timeout`). Unknown keys make
+  llama-server abort, so harness-only data never goes into the INI.
+
+## Capabilities and consistency
+
+`capabilities` describes the model to clients and is checked against `args`:
+- `tools = true` requires `jinja`.
+- `context` must equal `ctx-size`: the context is pinned, see the fit ADR.
+- `vision = true` requires an mmproj in `files` or `mmproj`.
+- `reasoning = true` together with `reasoning = "off"` is a warning.
+
+Later, an export to LiteLLM/aihub-core `model_info` (`max_input_tokens`, `supports_function_calling`, …) can be
+generated from the same data.
+
+## Reproducibility record (the lock)
+
+See the [lock file ADR](../decisions/2026_12_14_lock_file_for_builds_and_models.md). The lock stores the commit,
+cmake flags and toolchain per build, and the repo, revision, path, size and sha256 per file. It also stores a hash of
+the effective chat template per model, so silent template changes in re-uploads become visible.
+
+## Errors, logging, output
+
+- `thiserror` error enums per crate. Errors carry context (which model, file or flag). No `unwrap`/`expect`/`panic`
+  (clippy deny).
+- `tracing` with env-filter (`RUST_LOG`). Logs go to stderr in plain format, which journald accepts as is.
+- Every command supports `--json` for scripting. `doctor` findings have stable ids (e.g. `cuda.nvcc-missing`).
+
+## Process supervision
+
+- Children run in their own process group (`process-wrap`), so the whole tree is cleaned up.
+- Signals are forwarded. Shutdown is graceful, with a timeout, then a kill.
+- Readiness is `/health` with a long timeout. A hung-backend watchdog (no progress while slots are busy) is optional
+  for later.
+
+## Security
+
+- Default bind is `127.0.0.1`. Non-local binding requires `api_key`.
+- Secrets (HF token, API key) come from the environment or a file outside the repo, never from committed config.
+- Downloaded GGUFs are data. Chat templates inside them are Jinja executed by llama.cpp's own engine. Uncensored
+  (abliterated) community models are marked in the registry (`provenance = "community"`).
+
+## Performance concepts (Qwen4-class MoE on 16 GB)
+
+- Attention, shared experts and the KV cache go on the GPU. Routed experts of the first N layers go in RAM
+  (`n-cpu-moe`, or chosen by `--fit`). Input-layer tensors such as Qwen4's n-gram table always stay on the CPU, and
+  `lazy-mode` reads them on demand.
+- Never set `override-tensor` together with `--fit`: fit then gives up (`common/fit.cpp`).
+- Prompt processing benefits from large `ubatch` (CPU-held expert weights are sent to the GPU once per batch).
+- Qwen4 is a **hybrid** model (recurrent plus attention layers):
+  - only the attention layers have a KV cache, so `q8_0` KV saves little;
+  - `--cache-reuse` and context shift are disabled by llama-server;
+  - context checkpoints (`--ctx-checkpoints`, `--checkpoint-min-step`) are what makes prompt caching work.

@@ -1,0 +1,44 @@
+# Context and scope
+
+## Business context
+
+```
+   user (terminal)                       API clients
+        │  kachelctl …                   (browser chat UI, Hermes, coding agents,
+        ▼                                 OpenWebUI, editor plugins, LiteLLM)
+ ┌─────────────┐   spawns/supervises            │ HTTP :8642
+ │  kachelctl  │──────────────────────▶  llama-server  ◀──┘
+ │             │──────────────────────▶  llama-cli (terminal chat, foreground)
+ │             │──────────────────────▶  llama-bench / llama-fit-params / llama-perplexity
+ └──┬───────┬──┘
+    │       │ HTTPS (hf API, file download)
+    │       ▼
+    │   Hugging Face Hub
+    │ git/cmake/nvcc
+    ▼
+ github.com/ggml-org/llama.cpp
+```
+
+| Partner | Interface | Direction |
+|---|---|---|
+| User | CLI (`kachelctl <command>`), config files in the repo | in |
+| API clients | llama-server HTTP on `127.0.0.1:8642`: OpenAI `/v1/*`, Anthropic `/v1/messages`, web UI `/` | they talk to **llama-server directly**, not through kachelctl |
+| llama.cpp upstream | git (clone/fetch), CMake build | out |
+| Hugging Face Hub | REST API (revisions, file list, LFS sha256), file download (Xet/HTTP) | out |
+| NVIDIA driver | `nvidia-smi` / NVML for VRAM and device checks | out |
+| systemd (later) | `sd_notify`, journald, user units | both |
+
+## Scope
+
+**In scope:** building llama.cpp, the model registry, downloads and verification, rendering launch commands,
+supervising llama-server, terminal chat via llama-cli, status, benchmarks and quality checks, diagnostics
+(`doctor`), systemd readiness.
+
+**Out of scope:**
+- Inference itself.
+- An API proxy or gateway. The router mode of llama-server covers multi-model routing.
+- Authentication beyond llama-server's `--api-key`.
+- Multi-host or multi-GPU scheduling.
+- A GUI (llama-server's web UI is the GUI).
+- Model discovery or search.
+- Containers and Nix.
