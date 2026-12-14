@@ -2,6 +2,26 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-15: KV cache type, KL divergence (`scripts/kv-compare.sh`, 4 × 8k-token chunks of docs + C++)
+
+| run vs f16 reference | mean KLD | same top token | PPL ratio |
+|---|---|---|---|
+| f16 (control) | 0.000000 | 100.0% | - |
+| q8_0 | 0.0321 | 95.6% | 1.010 |
+| K f16 / V q8_0 | 0.0324 | 95.4% | 1.008 |
+| K q8_0 / V f16 | 0.0315 | 95.4% | 1.010 |
+| **f16, `LLAMA_KV_ROWS_DISABLE=1`** | **0.0332** | **95.6%** | 1.009 |
+
+Every non-f16 variant drifts by the same amount, and so does f16 with the fused path switched off: the cause is not
+KV precision but the code path. Qwen4's sparse attention has a fused path (flash attention over the selected K/V rows,
+`ggml_flash_attn_ext_rows`) and a dense-mask fallback; the fused path is probed at context creation with the actual KV
+types, and apparently only f16 passes (build 13314). The fallback predicts worse (PPL 2.415 vs 2.392).
+This explains the German code-switching and the weaker Rust answer in the q8_0 quality run.
+
+Decision: **f16 KV everywhere.** `qwen4`: 128k, `N_CPU_MOE=31` (~64 prose / 73 code tok/s);
+`qwen4-long`: 256k, `N_CPU_MOE=38` (~57 / 65). Re-check q8_0 after llama.cpp updates (worth an upstream issue:
+fused vs fallback sparse attention disagree by KLD 0.033).
+
 ## 2026-12-14: stage 5, context size ([report](qwen4/2026-12-14_2334/summary.md))
 
 **Speed vs. filled context** (llama-bench, no MTP, q8_0 KV, 30 CPU layers): tg 61 → 62 → 58 → 58 tok/s at depth
@@ -23,7 +43,7 @@ a full context costs ~5% generation speed.
 26, 256k/q8_0: 31 vs 33, others exact). Autotune now starts its search one layer below fit's estimate (was three).
 
 Decisions:
-- **`qwen4`: 128k, q8_0 KV, `N_CPU_MOE=28`** (tightest 27 + 1 margin): same speed as the old 64k/f16 profile.
+- *(superseded 2026-12-15, see KV cache section: f16 only)* **`qwen4`: 128k, q8_0 KV, `N_CPU_MOE=28`** (tightest 27 + 1 margin): same speed as the old 64k/f16 profile.
 - **`qwen4-long`: 256k, q8_0 KV, `N_CPU_MOE=34`**: −12% prose, −16% code vs `qwen4`. Separate profile rather than
   default because of that.
 - 256k with f16 (−19%/−21%) not used.
