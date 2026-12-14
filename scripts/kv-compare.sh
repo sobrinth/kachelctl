@@ -6,7 +6,7 @@
 # token stays the same. KLD is the standard measure for quantization damage: it sees every token's
 # distribution, so one run says more than many sampled answers.
 #
-# Env: KV_TYPES (default "f16 q8_0"; f16 vs its own reference = noise floor), CTX_CHUNK (chunk size, default 8192: KV errors grow with depth),
+# Env: KV_TYPES (default "f16 q8_0"; f16 vs its own reference = noise floor; "f16/q8_0" = K f16, V q8_0), CTX_CHUNK (chunk size, default 8192: KV errors grow with depth),
 #      CHUNKS (default 4), CORPUS (text file; default: built from local docs + source code),
 #      N_CPU_MOE (default: profile value), KLD_DIR (reference logits, ~0.5 MB per scored token;
 #      default $MODELS_DIR/.cache/kld, kept outside the repo and the backups)
@@ -53,12 +53,13 @@ if [ ! -s "$BASE" ]; then
   grep -E 'Final estimate' "$OUT/f16.log" || true
 fi
 
-for kv in $KV_TYPES; do
-  echo "== $kv vs f16"
-  "$LLAMA_BIN/llama-perplexity" "${common[@]}" -ctk "$kv" -ctv "$kv" --kl-divergence-base "$BASE" --kl-divergence \
-    > "$OUT/$kv.log" 2>&1 || { tail -5 "$OUT/$kv.log"; exit 1; }
+for kv in $KV_TYPES; do   # "q8_0" = K and V; "f16/q8_0" = K f16, V q8_0
+  ctk="${kv%/*}"; ctv="${kv#*/}"; name="${kv//\//-}"
+  echo "== K $ctk, V $ctv vs f16"
+  "$LLAMA_BIN/llama-perplexity" "${common[@]}" -ctk "$ctk" -ctv "$ctv" --kl-divergence-base "$BASE" --kl-divergence \
+    > "$OUT/$name.log" 2>&1 || { tail -5 "$OUT/$name.log"; exit 1; }
   # the KLD summary block at the end of the log
-  sed -n '/====== Perplexity statistics/,$p' "$OUT/$kv.log" | grep -vE '^\s*$' | tee "$OUT/$kv.summary.txt"
+  sed -n '/====== Perplexity statistics/,$p' "$OUT/$name.log" | grep -vE '^\s*$' | tee "$OUT/$name.summary.txt"
 done
 echo "== logs in $OUT"
 cat <<'EOF'

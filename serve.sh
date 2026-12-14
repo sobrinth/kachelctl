@@ -25,7 +25,7 @@ ALIAS="local"           # model name shown to API clients
 CTX=65536               # context window in tokens (model supports up to 1M; costs VRAM)
 N_CPU_MOE=""            # MoE layers whose experts stay in RAM. empty = let --fit decide automatically
 THREADS=16              # CPU threads for the experts in RAM (16 = physical cores of the 7950X3D)
-KV_TYPE="f16"           # KV cache precision: f16 | q8_0 (smaller KV; Qwen4 is hybrid, so only its attention layers have KV)
+KV_TYPE="f16"           # KV cache precision: f16 | q8_0 | K/V e.g. f16/q8_0 (Qwen4 is hybrid: only its attention layers have KV)
 FLASH_ATTN="auto"       # on | off | auto
 LAZY_MODE=""             # big embedding tables (Qwen4 n-gram): on = read on demand, off = resident, empty = auto (>4 GiB)
 LOAD_MODE=""             # empty = auto (mmap) | none (pinned RAM copy) | mlock
@@ -66,7 +66,7 @@ args=(
   -c "$CTX" -np 1
   -t "$THREADS"
   -fa "$FLASH_ATTN"
-  -ctk "$KV_TYPE" -ctv "$KV_TYPE"
+  -ctk "${KV_TYPE%/*}" -ctv "${KV_TYPE#*/}"
   --jinja
   # default sampling (clients may override per request)
   --temp "$TEMP" --top-p "$TOP_P" --top-k "$TOP_K" --min-p "$MIN_P"
