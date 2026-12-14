@@ -1,0 +1,7 @@
+# model weights and build output never go in git
+*.gguf
+*.gguf_file
+/target/
+/build/
+.env
+*.local.*
