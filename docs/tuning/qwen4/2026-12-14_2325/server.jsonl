@@ -1,0 +1,4 @@
+{"variant": "fit", "tg_mean": 59.83163878353198, "tg_stdev": 0.4849394318836198, "tg_code_mean": 60.117105917493205, "tg_code_stdev": 0.21194816905123887, "pp_long": 3101.4212031802517, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": null}
+{"variant": "pinned-n24", "tg_mean": 66.69185066177057, "tg_stdev": 0.29140696695265783, "tg_code_mean": 66.59246215277385, "tg_code_stdev": 0.10407231261896317, "pp_long": 3238.1180819617775, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": null}
+{"variant":"mtp-n24","failed":true,"reason":"failed to start"}
+{"variant": "mtp-n26", "tg_mean": 72.38396961449934, "tg_stdev": 1.1836564037142236, "tg_code_mean": 80.41906268616327, "tg_code_stdev": 0.1554891242045719, "pp_long": 3014.936745444752, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.6880093131548312}

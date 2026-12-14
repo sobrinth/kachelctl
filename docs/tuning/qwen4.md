@@ -2,6 +2,17 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-14: stage 3 re-run 2, MTP ([report](qwen4/2026-12-14_2325/summary.md))
+
+| variant | tg prose | tg code | pp long |
+|---|---|---|---|
+| `--fit` | 59.8 | 60.1 | 3101 |
+| pinned 24 | 66.7 | 66.6 | 3238 |
+| **MTP, pinned 26** | **72.4** | **80.4** | 3015 |
+
+MTP adopted (+9% prose, +21% code, −7% prompt speed). 24 + MTP does not start, 26 crashed under load in the previous
+run and survived here: the edge. Profile uses **27** (one layer margin) until stage 5 measures it per context size.
+
 ## 2026-12-14: autotune stage 3 re-run ([report](qwen4/2026-12-14_2311/summary.md))
 
 Confirms run 2: pinned 24: 63.4 / 64.3 tok/s (prose/code) vs `--fit` 59.4 / 59.1. MTP with pinned 24 OOM'd at

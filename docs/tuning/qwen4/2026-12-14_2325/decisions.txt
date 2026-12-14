@@ -1,0 +1,2 @@
+# stage 3: pinned n-cpu-moe=24 (66.64 tok/s) beats --fit (59.97 tok/s) by >5%
+# stage 3: MTP on (mtp-n26): 76.40 vs 66.64 tok/s

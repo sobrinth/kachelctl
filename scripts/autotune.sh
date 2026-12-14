@@ -15,7 +15,9 @@
 #   4  quality prompts (prompts/quality.toml) on the winning config, auto-graded where possible
 #   5  context size: for CTX_LIST x KV_LIST find the tightest split that survives a real server under load,
 #      plus generation speed at increasing depth; recommends the largest context >= CTX_MIN (128k) within
-#      CTX_TOLERANCE (10%) of the fastest; if none is, the fastest at CTX_MIN
+#      CTX_TOLERANCE (10%) of the fastest; if none is, the fastest at CTX_MIN. The suggested split adds
+#      CTX_MARGIN (1) layer to the tightest one that survived (the edge flips with desktop VRAM use).
+#      Skipping stage 3: pass NC, UB and MTP_ON=1 if MTP is used.
 #      (opt-in: --stages 1,2,3,4,5 or e.g. NC=24 UB=2048 ... --stages 5)
 # Before starting: stop any running server, close VRAM-heavy apps (browser), don't use the PC meanwhile.
 set -euo pipefail
@@ -235,7 +237,7 @@ gt() { python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > float(sys.a
 
 ENV_BASE=(UBATCH="$UB" BATCH="$B" THREADS="$THREADS_BEST" LAZY_MODE="$LZ" LOAD_MODE="$LM" MTP=0)
 FINAL_NCMOE=""   # empty = --fit
-MTP_FINAL=0
+MTP_FINAL="${MTP_ON:-0}"   # stage 3 decides; set MTP_ON=1 to run later stages with MTP when skipping it
 
 # ---- stage 3: real server ------------------------------------------------------------------------------
 if has_stage 3; then
@@ -361,7 +363,7 @@ fi
     echo "# context (stage 5): use these instead of the N_CPU_MOE above for the long-context setup"
     echo "CTX=$PC_CTX"
     echo "KV_TYPE=$PC_KV"
-    echo "N_CPU_MOE=$PC_N"
+    echo "N_CPU_MOE=$((PC_N + ${CTX_MARGIN:-1}))   # tightest surviving split $PC_N + ${CTX_MARGIN:-1} layer(s) VRAM margin"
   fi
 } >> "$DECISIONS"
 "${LIB[@]}" report "$OUT"
