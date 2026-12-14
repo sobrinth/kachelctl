@@ -1,0 +1,12 @@
+# stage 5: largest context >= 131072 within 0.10 of the best speed: ctx=131072 kv=q8_0 n-cpu-moe=27 (76.87 tok/s)
+
+# --- suggested lines for profiles/qwen4.conf ---
+UBATCH=2048
+BATCH=4096
+THREADS=16
+# N_CPU_MOE: stage 3 not run
+MTP=1
+# context (stage 5): use these instead of the N_CPU_MOE above for the long-context setup
+CTX=131072
+KV_TYPE=q8_0
+N_CPU_MOE=28   # tightest surviving split 27 + 1 layer(s) VRAM margin

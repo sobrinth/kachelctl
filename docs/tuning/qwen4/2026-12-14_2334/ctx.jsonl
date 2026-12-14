@@ -1,0 +1,6 @@
+{"ctx":65536,"kv":"f16","fit_layers":27.00,"fit_ngl":"42","n":26,"variant":"ctx65536-f16-n26","tg":74.49}
+{"ctx":65536,"kv":"q8_0","fit_layers":25.00,"fit_ngl":"42","n":25,"variant":"ctx65536-q8_0-n25","tg":83.87}
+{"ctx":131072,"kv":"f16","fit_layers":30.00,"fit_ngl":"42","n":30,"variant":"ctx131072-f16-n30","tg":68.70}
+{"ctx":131072,"kv":"q8_0","fit_layers":27.00,"fit_ngl":"42","n":27,"variant":"ctx131072-q8_0-n27","tg":76.87}
+{"ctx":262144,"kv":"f16","fit_layers":37.00,"fit_ngl":"42","n":37,"variant":"ctx262144-f16-n37","tg":61.02}
+{"ctx":262144,"kv":"q8_0","fit_layers":31.00,"fit_ngl":"42","n":33,"variant":"ctx262144-q8_0-n33","tg":65.42}

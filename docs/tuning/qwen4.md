@@ -2,6 +2,33 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-14: stage 5, context size ([report](qwen4/2026-12-14_2334/summary.md))
+
+**Speed vs. filled context** (llama-bench, no MTP, q8_0 KV, 30 CPU layers): tg 61 → 62 → 58 → 58 tok/s at depth
+0 / 16k / 64k / 127k; pp 4342 → 3432. Sparse attention (indexer picks top 2048 tokens; 30 of 40 layers recurrent):
+a full context costs ~5% generation speed.
+
+**Context × KV type, MTP on**, tightest split that survived a real server under load:
+
+| ctx | KV | n-cpu-moe | prose | code | pp long | MTP accept |
+|---|---|---|---|---|---|---|
+| 64k | f16 | 26 | 70 | 78 | 2996 | 69% |
+| 64k | q8_0 | 25 | 77 | 90 | 3054 | 77% |
+| 128k | f16 | 30 | 64 | 73 | 2763 | 69% |
+| **128k** | **q8_0** | **27** | **70** | **82** | 2925 | 74% |
+| 256k | f16 | 37 | 57 | 65 | 2416 | 74% |
+| 256k | q8_0 | 33 | 62 | 69 | 2585 | 74% |
+
+`llama-fit-params` (without MTP, 1.5 GB margin) predicted the tightest MTP split within −1..+2 layers (64k/f16: 27 vs
+26, 256k/q8_0: 31 vs 33, others exact). Autotune now starts its search one layer below fit's estimate (was three).
+
+Decisions:
+- **`qwen4`: 128k, q8_0 KV, `N_CPU_MOE=28`** (tightest 27 + 1 margin): same speed as the old 64k/f16 profile.
+- **`qwen4-long`: 256k, q8_0 KV, `N_CPU_MOE=34`**: −12% prose, −16% code vs `qwen4`. Separate profile rather than
+  default because of that.
+- 256k with f16 (−19%/−21%) not used.
+- Open: q8_0 KV quality. Its higher MTP acceptance may be sampling noise; check with stage 4 (`--stages 4`).
+
 ## 2026-12-14: stage 3 re-run 2, MTP ([report](qwen4/2026-12-14_2325/summary.md))
 
 | variant | tg prose | tg code | pp long |

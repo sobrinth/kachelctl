@@ -1,0 +1,25 @@
+{"variant":"ctx65536-f16-n24","failed":true,"reason":"failed to start"}
+{"variant":"ctx65536-f16-n25","failed":true,"reason":"crashed under load"}
+{"variant": "ctx65536-f16-n26", "tg_mean": 70.66407478603566, "tg_stdev": 0.6766861550956539, "tg_code_mean": 78.31962736575196, "tg_code_stdev": 0.39659229702436793, "pp_long": 2996.2139344619, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.6880093131548312}
+{"variant":"ctx65536-q8_0-n22","failed":true,"reason":"failed to start"}
+{"variant":"ctx65536-q8_0-n23","failed":true,"reason":"failed to start"}
+{"variant":"ctx65536-q8_0-n24","failed":true,"reason":"crashed under load"}
+{"variant": "ctx65536-q8_0-n25", "tg_mean": 77.18946016543134, "tg_stdev": 0.6294289947109314, "tg_code_mean": 90.55743605679375, "tg_code_stdev": 0.7311628463060282, "pp_long": 3054.332516330808, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.7667493796526055}
+{"variant":"ctx131072-f16-n27","failed":true,"reason":"failed to start"}
+{"variant":"ctx131072-f16-n28","failed":true,"reason":"failed to start"}
+{"variant":"ctx131072-f16-n29","failed":true,"reason":"crashed under load"}
+{"variant": "ctx131072-f16-n30", "tg_mean": 64.00834364064161, "tg_stdev": 0.10300548066238412, "tg_code_mean": 73.3834303694064, "tg_code_stdev": 0.3985127655669165, "pp_long": 2763.1497097388487, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.6852497096399536}
+{"variant":"ctx131072-q8_0-n24","failed":true,"reason":"failed to start"}
+{"variant":"ctx131072-q8_0-n25","failed":true,"reason":"failed to start"}
+{"variant":"ctx131072-q8_0-n26","failed":true,"reason":"crashed under load"}
+{"variant": "ctx131072-q8_0-n27", "tg_mean": 70.8791642730476, "tg_stdev": 0.13989164315956185, "tg_code_mean": 82.86920485677268, "tg_code_stdev": 0.553895749030375, "pp_long": 2925.6954103905746, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.7420924574209246}
+{"variant":"ctx262144-f16-n34","failed":true,"reason":"failed to start"}
+{"variant":"ctx262144-f16-n35","failed":true,"reason":"failed to start"}
+{"variant":"ctx262144-f16-n36","failed":true,"reason":"failed to start"}
+{"variant": "ctx262144-f16-n37", "tg_mean": 56.846397060162, "tg_stdev": 0.318537258056717, "tg_code_mean": 65.19461878056337, "tg_code_stdev": 0.09362028141488152, "pp_long": 2416.747692944922, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.7472527472527473}
+{"variant":"ctx262144-q8_0-n28","failed":true,"reason":"failed to start"}
+{"variant":"ctx262144-q8_0-n29","failed":true,"reason":"failed to start"}
+{"variant":"ctx262144-q8_0-n30","failed":true,"reason":"failed to start"}
+{"variant":"ctx262144-q8_0-n31","failed":true,"reason":"crashed under load"}
+{"variant":"ctx262144-q8_0-n32","failed":true,"reason":"crashed under load"}
+{"variant": "ctx262144-q8_0-n33", "tg_mean": 61.931532806308425, "tg_stdev": 0.6419134622708867, "tg_code_mean": 68.91559616021782, "tg_code_stdev": 0.42295428112053984, "pp_long": 2585.0141765906974, "prompt_tokens": 4131, "prompt_tokens_cached_run": 4, "mtp_accept": 0.7439024390243902}

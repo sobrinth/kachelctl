@@ -249,13 +249,13 @@ run_variant() {
 gt() { python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > float(sys.argv[2]) * float(sys.argv[3]) else 1)" "$@"; }
 
 ENV_BASE=(UBATCH="$UB" BATCH="$B" THREADS="$THREADS_BEST" LAZY_MODE="$LZ" LOAD_MODE="$LM" MTP=0)
-FINAL_NCMOE=""   # empty = --fit
-MTP_FINAL="${MTP_ON:-0}"   # stage 3 decides; set MTP_ON=1 to run later stages with MTP when skipping it
+FINAL_NCMOE="${N_CPU_MOE:-}"     # profile value unless stage 3 decides (empty = --fit)
+MTP_FINAL="${MTP_ON:-${MTP:-0}}" # profile value unless stage 3 decides; MTP_ON overrides
 
 # ---- stage 3: real server ------------------------------------------------------------------------------
 if has_stage 3; then
   echo "== stage 3: server: --fit vs pinned split, then MTP"
-  TG_FIT=0; TG_PIN=0
+  TG_FIT=0; TG_PIN=0; FINAL_NCMOE=""; MTP_FINAL=0
   # what --fit will choose (not visible in the server log at default verbosity)
   # shellcheck disable=SC2046
   wait_gpu_free || true
@@ -333,8 +333,8 @@ if has_stage 5; then
       if [ "$FIT_L" = fail ]; then
         note "# stage 5: ctx=$ctx kv=$kv: llama-fit-params failed (see $(basename "$fp"))"; continue
       fi
-      # observed: the tightest working split is ~3 layers below --fit's estimate (fit keeps a 1.5 GB margin)
-      start="$(python3 -I -c 'import sys, math; print(max(0, math.floor(float(sys.argv[1])) - 3))' "$FIT_L")"
+      # observed (run 2334, MTP on): the tightest split that survives load is fit's estimate -1..+2
+      start="$(python3 -I -c 'import sys, math; print(max(0, math.floor(float(sys.argv[1])) - 1))' "$FIT_L")"
       ok=0
       for n in $(seq "$start" $((start + 6))); do
         v="ctx$ctx-$kv-n$n"
