@@ -88,9 +88,21 @@ mem_args() {  # mem_args LAZY_MODE LOAD_MODE -> llama.cpp flags (empty values = 
   [ -n "${2:-}" ] && printf -- "-lm %s " "$2"
   return 0
 }
+# ---- GPU must be free: a leftover llama-server (or one still unpinning its RAM) silently skews every result
+gpu_llama_pids() { nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null | grep -E 'llama-' | cut -d, -f1; }
+wait_gpu_free() {  # wait_gpu_free [seconds]: wait until no llama process holds VRAM
+  local t="${1:-120}"
+  for _ in $(seq "$t"); do [ -z "$(gpu_llama_pids)" ] && return 0; sleep 1; done
+  echo "!! llama process(es) still on the GPU after ${t}s: $(gpu_llama_pids | tr '\n' ' ')" >&2; return 1
+}
+if ! wait_gpu_free 30; then
+  echo "!! stop the running llama-server first (nvidia-smi shows it), then re-run autotune" >&2; exit 1
+fi
+
 bench_one() {  # bench_one TAG [llama-bench args...]; env BENCH_META = JSON merged into failure rows
   local tag="$1"; shift
   local tmp; tmp="$(mktemp)"
+  wait_gpu_free || true
   echo "[bench] $tag: $*"
   if timeout 1800 "$LLAMA_BIN/llama-bench" -m "$MODEL" -fa 1 -p 4096 -n 128 -r "$REPS" -o jsonl "$@" \
        >"$tmp" 2>>"$OUT/bench-stderr.log" && [ -s "$tmp" ]; then
@@ -203,6 +215,7 @@ stop_server() {
 trap stop_server EXIT
 start_server() {  # start_server VARIANT [VAR=value...] ; returns 1 if it dies or never gets healthy
   local variant="$1"; shift
+  wait_gpu_free || true
   echo "[server] $variant: $*"
   env "$@" "$HERE/serve.sh" "$PROFILE" "${PIN_ARGS[@]}" > "$OUT/server-$variant.log" 2>&1 &
   SRV_PID=$!
@@ -245,6 +258,7 @@ if has_stage 3; then
   TG_FIT=0; TG_PIN=0
   # what --fit will choose (not visible in the server log at default verbosity)
   # shellcheck disable=SC2046
+  wait_gpu_free || true
   "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "${CTX:-65536}" -ub "$UB" -b "$B" -fitt "${FIT_TARGET_DEFAULT:-1536}" \
     $(mem_args "$LZ" "$LM") > "$OUT/fit-choice.txt" 2>&1 || true
   TG_FIT="$(run_variant fit "${ENV_BASE[@]}" N_CPU_MOE=)" || TG_FIT=0
@@ -311,6 +325,7 @@ if has_stage 5; then
   for ctx in $CTX_LIST; do
     for kv in $KV_LIST; do
       fp="$OUT/fit-c$ctx-$kv.txt"
+      wait_gpu_free || true
       # shellcheck disable=SC2046
       "$LLAMA_BIN/llama-fit-params" -m "$MODEL" -c "$ctx" -ub "$UB" -b "$B" -ctk "$kv" -ctv "$kv" \
         -fitt "${FIT_TARGET_DEFAULT:-1536}" $(mem_args "$LZ" "$LM") > "$fp" 2>&1 || true
