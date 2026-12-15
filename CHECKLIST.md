@@ -78,7 +78,7 @@ local-llm/
 - Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-fast"`, `kachelctl ask -m qwen4-fast`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
 - Terminal chat without a server: `kachelctl run qwen4-fast` (llama-cli with the same settings).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
-- Idle sleep is on (`sleep-idle-seconds = 1800` in `harness.toml [args]`): after 30 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
+- Idle sleep is on (`sleep-idle-seconds = 900` in `harness.toml [args]`): after 15 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
 - Stop: `Ctrl+C`.
 
 ## 5. Tune for speed (do once per model/quant)

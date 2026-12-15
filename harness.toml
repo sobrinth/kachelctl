@@ -21,7 +21,7 @@ models_max = 1                   # one 35B at a time: switching models unloads t
 # Machine-wide llama.cpp args, the lowest layer (models.toml [defaults.args] overrides them).
 [args]
 threads = 16                     # physical cores of the 7950X3D (CPU-held MoE experts)
-sleep-idle-seconds = 1800        # unload after 30 min idle: VRAM 13.5 GB -> 0.3 GB, next request ~7 s
+sleep-idle-seconds = 900         # unload after 15 min idle: VRAM 13.5 GB -> 0.3 GB, next request ~7 s
 
 [llama_cpp]
 src = "~/.local/src/llama.cpp"                     # shared checkout; builds use their own worktrees
