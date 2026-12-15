@@ -12,6 +12,11 @@ fit_target_mib = 1536            # VRAM --fit leaves free (desktop and browser g
 health_timeout_secs = 900        # a cold load of a 36 GB model takes minutes
 shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
 
+[router]                         # kachelctl serve --router
+models_max = 1                   # one 35B at a time: switching models unloads the last one (LRU)
+# memory_margin_mib = 1536       # also unload until a new model fits with this much VRAM free
+# models = ["qwen4", "qwen4-fast"]   # default: every model whose files are downloaded
+
 # Machine-wide llama.cpp args, the lowest layer (models.toml [defaults.args] overrides them).
 [args]
 threads = 16                     # physical cores of the 7950X3D (CPU-held MoE experts)

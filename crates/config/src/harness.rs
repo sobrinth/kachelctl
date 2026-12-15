@@ -14,6 +14,9 @@ pub struct Harness {
     pub default_model: String,
     #[serde(default)]
     pub server: Server,
+    /// `serve --router` settings.
+    #[serde(default)]
+    pub router: Router,
     /// Machine-wide llama.cpp args (e.g. `threads`), the lowest layer below `models.toml` defaults.
     #[serde(default)]
     pub args: toml::Table,
@@ -78,6 +81,27 @@ impl Default for Server {
             fit_target_mib: 1536,
             health_timeout_secs: 900,
             shutdown_grace_secs: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Router {
+    /// Models loaded at the same time (llama-server `--models-max`, LRU unloading).
+    pub models_max: u32,
+    /// Also unload LRU models until a new one fits with this much VRAM free (`--models-memory-margin`).
+    pub memory_margin_mib: Option<u32>,
+    /// Models offered by the router. Unset: every model whose files are present.
+    pub models: Option<Vec<String>>,
+}
+
+impl Default for Router {
+    fn default() -> Self {
+        Router {
+            models_max: 1,
+            memory_margin_mib: None,
+            models: None,
         }
     }
 }
