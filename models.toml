@@ -109,7 +109,7 @@ args = { reasoning = "on" }
 # UNCENSORED alternative: abliterated Unsloth UD-Q4_K_M (Qwara), same split layout as the official UD quant,
 # so it starts from qwen4's tuned args. Its MTP head ships as a separate Q8_0 file, loaded as draft model.
 [models.qwen4-abliterated-ud]
-description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M + MTP head"
+description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M (no MTP, n-gram drafting)"
 inherits = "qwen4"
 provenance = "community"
 source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*", "mtp-*.gguf"] }
