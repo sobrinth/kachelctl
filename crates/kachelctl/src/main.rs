@@ -16,6 +16,7 @@ mod list;
 mod machine;
 mod prompts;
 mod pull;
+mod quality;
 mod run;
 mod serve;
 mod server;
@@ -69,6 +70,8 @@ enum Command {
     Ask(ask::AskArgs),
     /// Measure speed on a real server (history in bench/<model>.jsonl), sweep args, --apply the winner
     Bench(bench::BenchArgs),
+    /// Check model output: KL divergence vs reference logits (llama-perplexity) and the prompt suite
+    Quality(quality::QualityArgs),
     /// Download a model's files, verify their sha256 and pin them in kachel.lock
     Pull(pull::PullArgs),
     /// Show GGUF metadata of a model or file, next to the configured values
@@ -154,6 +157,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
         Command::Run(args) => run::run(&cfg, args, cli.json),
         Command::Bench(args) => runtime()?.block_on(bench::bench(&cfg, args, cli.json)),
+        Command::Quality(args) => runtime()?.block_on(quality::quality(&cfg, args, cli.json)),
         Command::Status => runtime()?.block_on(status::status(&cfg, cli.json)),
         Command::Ask(args) => runtime()?.block_on(ask::ask(&cfg, args, cli.json)),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),

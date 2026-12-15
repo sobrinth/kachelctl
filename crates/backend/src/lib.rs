@@ -38,6 +38,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Tool {
     Server,
     Cli,
+    Perplexity,
 }
 
 impl Tool {
@@ -45,6 +46,7 @@ impl Tool {
         match self {
             Tool::Server => "llama-server",
             Tool::Cli => "llama-cli",
+            Tool::Perplexity => "llama-perplexity",
         }
     }
 }
@@ -304,6 +306,20 @@ impl LlamaCpp {
         known: Option<&KnownFlags>,
         extra: &[String],
     ) -> Result<Rendered> {
+        self.render_tool(Tool::Cli, model, mmproj, args, known, extra)
+    }
+
+    /// Renders a model-loading tool other than the server (llama-cli, llama-perplexity): `--model`, optional
+    /// `--mmproj`, the args the binary knows (the rest is reported in `dropped`), then `extra`.
+    pub fn render_tool(
+        &self,
+        tool: Tool,
+        model: &Path,
+        mmproj: Option<&Path>,
+        args: &Table,
+        known: Option<&KnownFlags>,
+        extra: &[String],
+    ) -> Result<Rendered> {
         let mut argv = vec!["--model".to_owned(), path_arg(model)];
         if let Some(mmproj) = mmproj {
             argv.extend(["--mmproj".to_owned(), path_arg(mmproj)]);
@@ -311,7 +327,7 @@ impl LlamaCpp {
         let dropped = render_args(args, known, &mut argv)?;
         argv.extend(extra.iter().cloned());
         Ok(Rendered {
-            program: self.binary(Tool::Cli),
+            program: self.binary(tool),
             argv,
             dropped,
         })

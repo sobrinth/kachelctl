@@ -326,7 +326,7 @@ fn vram_of(pid: u32) -> Option<u64> {
 }
 
 /// Refuses to measure next to another llama process: it skews speed and causes out-of-memory failures.
-async fn gpu_guard(force: bool) -> Result<()> {
+pub async fn gpu_guard(force: bool) -> Result<()> {
     let Ok(gpu) = crate::gpu::probe() else {
         return Ok(());
     };
@@ -350,7 +350,7 @@ async fn gpu_guard(force: bool) -> Result<()> {
 }
 
 /// After a server stops, the driver needs a moment to release its memory.
-async fn wait_gpu_free() {
+pub async fn wait_gpu_free() {
     for _ in 0..60 {
         let busy = crate::gpu::probe()
             .map(|g| {
