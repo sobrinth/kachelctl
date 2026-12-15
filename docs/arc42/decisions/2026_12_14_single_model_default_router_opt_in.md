@@ -27,3 +27,10 @@ children. The router assumes unlimited host RAM.
 
 - Clients that switch models need router mode. Single mode is simpler and more predictable for everyday use.
 - Changing the default later is a config change (`serve.mode = "router"`).
+
+## Amendment 2026-12-15 (implementation)
+
+- `[router]` in `harness.toml`: `models_max` (default 1: one 35B model at a time), `memory_margin_mib`, `models`
+  (default: every model whose files are present).
+- The preset has one complete section per model and no `[*]`; the default model is loaded at startup.
+- Measured: switching `qwen4` → `qwen4-fast` with warm page cache took about 8 s including the answer.

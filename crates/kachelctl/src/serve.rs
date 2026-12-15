@@ -21,6 +21,9 @@ pub struct ServeArgs {
     /// Print the command and exit
     #[arg(long)]
     dry_run: bool,
+    /// Override an arg for this start: KEY=VALUE on top of models.toml (KEY= removes it; ctx-size too)
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    sets: Vec<String>,
     /// Extra llama-server args, appended as given (after `--`)
     #[arg(last = true, value_name = "LLAMA_ARGS")]
     extra: Vec<String>,
@@ -38,7 +41,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
     if args.router {
         return serve_router(cfg, &args, json).await;
     }
-    let p = launch::prepare(cfg, id, Tool::Server, args.dry_run)?;
+    let p = launch::prepare(cfg, id, Tool::Server, args.dry_run, &args.sets)?;
     let launch = ServerLaunch {
         model: &p.model.files[0],
         mmproj: p.model.mmproj.as_deref(),
@@ -111,7 +114,7 @@ async fn serve_router(cfg: &Config, args: &ServeArgs, json: bool) -> Result<Exit
             warn!("{id}: not downloaded, left out (kachelctl pull {id})");
             continue;
         }
-        prepared.push(launch::prepare(cfg, id, Tool::Server, args.dry_run)?);
+        prepared.push(launch::prepare(cfg, id, Tool::Server, args.dry_run, &args.sets)?);
     }
     let Some(first) = prepared.first() else {
         return Err(Error::Refused("no downloaded model to serve".into()));

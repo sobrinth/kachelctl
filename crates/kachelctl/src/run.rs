@@ -17,6 +17,9 @@ pub struct RunArgs {
     /// Print the command and exit
     #[arg(long)]
     dry_run: bool,
+    /// Override an arg for this start: KEY=VALUE on top of models.toml (KEY= removes it; ctx-size too)
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    sets: Vec<String>,
     /// Extra llama-cli args, appended as given (after `--`)
     #[arg(last = true, value_name = "LLAMA_ARGS")]
     extra: Vec<String>,
@@ -24,7 +27,7 @@ pub struct RunArgs {
 
 pub fn run(cfg: &Config, args: RunArgs, json: bool) -> Result<ExitCode> {
     let id = args.model.as_deref().unwrap_or(&cfg.harness.default_model);
-    let p = launch::prepare(cfg, id, Tool::Cli, args.dry_run)?;
+    let p = launch::prepare(cfg, id, Tool::Cli, args.dry_run, &args.sets)?;
     let rendered = p.backend.render_cli(
         &p.model.files[0],
         p.model.mmproj.as_deref(),

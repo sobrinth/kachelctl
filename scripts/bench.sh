@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Quick manual llama-bench sweep over --n-cpu-moe for a profile's model (for the full automated
+# Quick manual llama-bench sweep over --n-cpu-moe for a model from models.toml (for the full automated
 # tuning use scripts/autotune.sh). One llama-bench call per value, because llama-bench aborts the
 # whole sweep at the first configuration that does not fit into VRAM.
 #
-#   scripts/bench.sh                          # profile qwen4, n-cpu-moe 28,24,20,16,12,8
+#   scripts/bench.sh                          # model qwen4, n-cpu-moe 28,24,20,16,12,8
 #   scripts/bench.sh qwen4 "22,20,18"         # custom values (tried from high to low)
 #   UBATCH_SWEEP="512,2048" scripts/bench.sh  # also compare prompt batch sizes
 #   THREADS_SWEEP="8,16" scripts/bench.sh     # also compare thread counts
@@ -15,16 +15,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 source "$HERE/config.sh"
 require_llama_bin
 
-PROFILE="${1:-qwen4}"
 SWEEP="${2:-28,24,20,16,12,8}"
-_lazy_env="${LAZY_MODE:-}"
-MODEL=""; LAZY_MODE=""
-source "$HERE/profiles/$PROFILE.conf"
-[ -n "$_lazy_env" ] && LAZY_MODE="$_lazy_env"
-[[ "$MODEL" == /* ]] || MODEL="$MODELS_DIR/$MODEL"
-# shellcheck disable=SC2086
-for f in $MODEL; do [ -f "$f" ] && { MODEL="$f"; break; }; done
-[ -f "$MODEL" ] || { echo "model missing: $MODEL"; exit 1; }
+load_model "${1:-qwen4}"
 
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader | sed 's/^/VRAM in use before start: /'
 

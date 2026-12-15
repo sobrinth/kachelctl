@@ -329,7 +329,7 @@ def cmd_report(d):
                      [[r["id"], r["verdict"], r["note"], r["output_tokens"]] for r in res]), ""]
 
     if decisions:
-        md += ["## Decisions and suggested profile lines", "", "```bash", decisions.strip(), "```", ""]
+        md += ["## Decisions and suggested models.toml lines", "", "```toml", decisions.strip(), "```", ""]
     (d / "summary.md").write_text("\n".join(md))
     print(d / "summary.md")
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kv-compare.sh [profile] -- does a quantized KV cache change the model's predictions?
+# kv-compare.sh [model] -- does a quantized KV cache change the model's predictions?
 #
 # Runs llama-perplexity twice over the same local text: once with an f16 KV cache (saving its logits as the
 # reference), once with each KV type in KV_TYPES, reporting KL divergence against f16 and how often the top
@@ -8,22 +8,21 @@
 #
 # Env: KV_TYPES (default "f16 q8_0"; f16 vs its own reference = noise floor; "f16/q8_0" = K f16, V q8_0), CTX_CHUNK (chunk size, default 8192: KV errors grow with depth),
 #      CHUNKS (default 4), CORPUS (text file; default: built from local docs + source code),
-#      N_CPU_MOE (default: profile value), KLD_DIR (reference logits, ~0.5 MB per scored token;
+#      N_CPU_MOE (default: the model's value), KLD_DIR (reference logits, ~0.5 MB per scored token;
 #      default $MODELS_DIR/.cache/kld, kept outside the repo and the backups)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 source "$HERE/config.sh"
 require_llama_bin
-PROFILE="${1:-qwen4}"
-# shellcheck source=/dev/null
-source "$HERE/profiles/$PROFILE.conf"
-MODEL_PATH="$MODELS_DIR/$MODEL"
+MODEL_ID="${1:-qwen4}"
+load_model "$MODEL_ID"
+MODEL_PATH="$MODEL"
 
 KV_TYPES="${KV_TYPES:-f16 q8_0}"   # f16 first = control: run-to-run noise floor (threads, CUDA reductions)
 CHUNK="${CTX_CHUNK:-8192}"
 CHUNKS="${CHUNKS:-4}"
 KLD_DIR="${KLD_DIR:-$MODELS_DIR/.cache/kld}"
-OUT="$HERE/docs/tuning/$PROFILE/kv-compare_$(date +%Y-%m-%d_%H%M)"
+OUT="$HERE/docs/tuning/$MODEL_ID/kv-compare_$(date +%Y-%m-%d_%H%M)"
 mkdir -p "$KLD_DIR" "$OUT"
 
 if nvidia-smi --query-compute-apps=process_name --format=csv,noheader 2>/dev/null | grep -q llama-; then

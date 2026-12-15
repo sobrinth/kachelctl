@@ -3,13 +3,14 @@
 ## `kachelctl serve qwen4` (single model, the default)
 
 1. Load `harness.toml`, `models.toml` and `kachel.lock`. Resolve `qwen4`: architecture defaults, then `inherits`
-   chain, then the entry itself, then CLI overrides.
+   chain, then the entry itself, then `--set` overrides, then the policies (context, split).
 2. Check that the build named by the model (default `stable`) exists at the locked commit, and that all files exist
    with the locked size. A cheap check on every start: size and mtime against a verified-hash cache. A full sha256
    is computed only at `pull`/`verify`.
 3. Render the argv for llama-server, dropping flags that the binary does not know, with a warning. Log the full
    command.
-4. Spawn llama-server as a child in its own process group (`process-wrap`), with stdout/stderr forwarded to the log.
+4. Spawn llama-server as a child in its own process group (tokio `process_group` + `nix::killpg`), with stdout/stderr
+   inherited.
 5. Poll `GET /health` until 200, with a long timeout (minutes: a cold 36 GB load). Log the split that `--fit` chose
    (from the server log) and the VRAM used.
 6. Send `sd_notify(READY=1)`. Outside systemd this does nothing.
@@ -18,15 +19,44 @@
 
 ## `kachelctl serve --router`
 
-Like the above, except that step 3 renders all models into a router preset INI
-(`~/.local/state/kachelctl/models.ini`, with `[*]` holding the defaults) and starts
-`llama-server --models-preset … --models-max N`. llama-server then:
+Like the above, except that step 3 renders all downloaded models (or `[router] models`) into a router preset INI
+(`~/.local/state/kachelctl/models.ini`) and starts `llama-server --models-preset … --models-max N`:
+
+- Each section is complete: exactly the args `serve <id>` would use. There is no `[*]` section, because kachelctl
+  already did the layering, and a shared section would add a second precedence system to reason about.
+- Models whose build differs from the default model's are left out (the router spawns children with its own binary).
+  Args the build does not know are left out of the preset with a warning: llama-server aborts on unknown keys.
+- The default model gets `load-on-startup`. The router reports healthy at once, while that model is still loading
+  (`kachelctl status` shows `loading`).
+
+llama-server then:
 
 - starts one child llama-server per model on an internal port when a request names that model (`"model": "qwen4"`);
 - unloads least recently used idle models when `--models-max` or `--models-memory-margin` require it;
 - treats `qwen4` and `qwen4-fast` as **different processes**. Switching between them is a full reload, so variants
   that differ only in sampling or thinking are better used as per-request parameters
   (`chat_template_kwargs.enable_thinking`, `reasoning_effort`, `temperature`).
+
+## `kachelctl run [model] [--set k=v] [-- llama-cli args]`
+
+The same preparation as `serve` (shared `launch` module), rendered for llama-cli. Server-only args (`metrics`,
+`cors-origins`, …) are dropped quietly; args neither binary knows produce a warning. A warning if another llama
+process holds VRAM. kachelctl then `exec`s llama-cli, so the terminal and the exit code belong to it.
+
+## `kachelctl status`
+
+`GET /health` (up / loading / down, exit 3 when down), `/props` (model, context, build; the model path is compared
+with `kachel.lock`), `/models` (router: per-model state), `/slots` (busy), `/metrics` (tokens served, prompt and
+generation tok/s, MTP draft acceptance), and VRAM per GPU with the llama processes from NVML.
+
+## `kachelctl ask "prompt"`
+
+One streamed `POST /v1/chat/completions`. Reasoning deltas are shown dimmed on a terminal; with stdout piped, only
+the answer goes to stdout and thinking plus statistics go to stderr. The final chunk's `timings` give prompt and
+generation speed, cached tokens and MTP drafts accepted. Per-request overrides map to the API: sampling fields,
+`max_tokens`, `-s` system message, `-m` model (router), `--think`/`--effort` to `chat_template_kwargs`. Thinking off
+also sends `reasoning_effort: null`, because Qwen4's template rejects thinking off together with the server's
+default effort.
 
 ## `kachelctl pull [model…] [--all] [--update]`
 

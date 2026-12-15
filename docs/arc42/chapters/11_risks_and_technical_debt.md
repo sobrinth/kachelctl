@@ -24,5 +24,7 @@
 
 ## Technical debt
 
-- Phase 0 bash scripts duplicate what kachelctl will do. They are removed at the end of phase 2.
+- The tuning scripts (`autotune.sh`, `bench.sh`, `kv-compare.sh`) stay bash until phase 3. They get model settings
+  from `kachelctl serve --dry-run --json` (`config.sh: load_model`) and map their variants to `--set`.
+- `serve --router` needs every model on one build; a model on another build is left out.
 - `bench.sh` measures with an empty context unless `DEPTH` is set.

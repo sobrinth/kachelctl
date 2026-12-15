@@ -2,7 +2,7 @@
 
 use backend::{KnownFlags, LlamaCpp, Rendered, Tool};
 use config::{Config, FileState, Level, Model};
-use toml::Table;
+use toml::{Table, Value};
 use tracing::warn;
 
 use crate::{Error, Result};
@@ -17,8 +17,17 @@ pub struct Prepared {
 }
 
 /// Problems that stop a real start only warn in a dry run, so it can still show the command.
-pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool) -> Result<Prepared> {
-    let model = cfg.model(id)?;
+pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool, sets: &[String]) -> Result<Prepared> {
+    let mut model = cfg.model(id)?;
+    let mut overrides = Vec::new();
+    for set in sets {
+        let (key, value) = parse_set(set)?;
+        if key == "ctx-size" {
+            model.capabilities.context = value.as_ref().and_then(Value::as_integer);
+        } else {
+            overrides.push((key, value));
+        }
+    }
     let soft = |message: String| -> Result<()> {
         if !dry_run {
             return Err(Error::Refused(message));
@@ -48,7 +57,7 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool) -> Result<Prep
             None
         }
     };
-    let (args, issues) = cfg.launch_args(&model, family.as_deref());
+    let (args, issues) = cfg.launch_args_with(&model, family.as_deref(), &overrides);
     for issue in &issues {
         match issue.level {
             Level::Warning => warn!("[{}] {}", issue.id, issue.message),
@@ -73,6 +82,31 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool) -> Result<Prep
     })
 }
 
+/// `--set KEY=VALUE`: integers, floats and true/false are typed, anything else is a string; `KEY=` removes.
+pub fn parse_set(set: &str) -> Result<(String, Option<Value>)> {
+    let Some((key, value)) = set.split_once('=') else {
+        return Err(Error::Refused(format!(
+            "--set {set}: expected KEY=VALUE (KEY= removes the key)"
+        )));
+    };
+    let key = key.trim_start_matches('-').to_owned();
+    if key.is_empty() {
+        return Err(Error::Refused(format!("--set {set}: empty key")));
+    }
+    let value = if value.is_empty() {
+        None
+    } else if let Ok(i) = value.parse::<i64>() {
+        Some(Value::Integer(i))
+    } else if let Ok(f) = value.parse::<f64>() {
+        Some(Value::Float(f))
+    } else if let Ok(b) = value.parse::<bool>() {
+        Some(Value::Boolean(b))
+    } else {
+        Some(Value::String(value.to_owned()))
+    };
+    Ok((key, value))
+}
+
 /// `--dry-run` output: the command line, or with `--json` the full rendering.
 pub fn print_dry_run(p: &Prepared, rendered: &Rendered, json: bool) -> Result<()> {
     if json {
@@ -91,4 +125,29 @@ pub fn print_dry_run(p: &Prepared, rendered: &Rendered, json: bool) -> Result<()
         println!("{}", crate::shell_line(&rendered.program, &rendered.argv));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sets() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            parse_set("n-cpu-moe=31")?,
+            ("n-cpu-moe".into(), Some(Value::Integer(31)))
+        );
+        assert_eq!(parse_set("--temp=0.5")?, ("temp".into(), Some(Value::Float(0.5))));
+        assert_eq!(
+            parse_set("jinja=false")?,
+            ("jinja".into(), Some(Value::Boolean(false)))
+        );
+        assert_eq!(
+            parse_set("cache-type-k=q8_0")?,
+            ("cache-type-k".into(), Some(Value::String("q8_0".into())))
+        );
+        assert_eq!(parse_set("n-cpu-moe=")?, ("n-cpu-moe".into(), None));
+        assert!(parse_set("n-cpu-moe").is_err());
+        Ok(())
+    }
 }

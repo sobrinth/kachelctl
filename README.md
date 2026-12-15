@@ -1,21 +1,34 @@
 # local-llm / kachelctl
 
-Local LLM setup for this workstation (RTX 5070 Ti 16 GB, 128 GB RAM), built on llama.cpp.
+Local LLM setup for this workstation (RTX 5070 Ti 16 GB, 128 GB RAM), built on llama.cpp. Models live in
+[models.toml](models.toml), machine settings in [harness.toml](harness.toml), pinned versions (llama.cpp
+commit, model file hashes) in `kachel.lock`. First-time setup and troubleshooting: [CHECKLIST.md](CHECKLIST.md).
 
-- **kachelctl (Rust, phase 1):** models live in [models.toml](models.toml), machine settings in [harness.toml](harness.toml).
+```sh
+cargo install --path crates/kachelctl            # into ~/.cargo/bin (again after every change)
+ln -s ~/Projects/local-llm ~/.config/kachelctl   # find the config from any directory
 
-  ```sh
-  cargo install --path crates/kachelctl   # into ~/.cargo/bin
-  ln -s ~/Projects/local-llm ~/.config/kachelctl   # find the config from any directory
-  kachelctl doctor                        # toolchain, driver, GPU, builds
-  kachelctl build [--update|--ref R|--pr N]   # llama.cpp at the commit pinned in kachel.lock (or move the pin)
-  kachelctl list                          # models, * = default
-  kachelctl check                         # config vs. llama.cpp build and model files
-  kachelctl serve [model] [--dry-run] [-- extra llama-server args]
-  ```
+kachelctl doctor                                 # toolchain, driver, GPU, builds
+kachelctl build [--update|--ref R|--pr N]        # llama.cpp at the pinned commit (or move the pin)
+kachelctl pull [model...] [--update]             # download + verify + pin model files
+kachelctl list | check | inspect <model|file.gguf>
 
-  Chat UI and OpenAI-compatible API at http://127.0.0.1:8642. Ctrl+C stops it cleanly.
-- **Phase 0 (bash):** [CHECKLIST.md](CHECKLIST.md): download
-  models (`scripts/download.sh`), tuning (`scripts/autotune.sh`). `serve.sh` + `profiles/` still work (binaries from `kachelctl bin`), but
-  `models.toml` is now the source of truth for model settings.
-- **Architecture:** [docs/arc42](docs/arc42/README.md).
+kachelctl serve [model] [--set key=value] [--dry-run] [-- llama-server args]   # one model
+kachelctl serve --router                         # all downloaded models, switched per request
+kachelctl run [model] [--set key=value] [-- llama-cli args]                    # chat in the terminal
+kachelctl status                                 # server, model, speeds, MTP acceptance, VRAM
+kachelctl ask "prompt" [--think off] [--effort high] [--temp 0.5] [-m model]   # one prompt, streamed
+```
+
+Chat UI and OpenAI-compatible API at http://127.0.0.1:8642 (model name = model id). Ctrl+C stops the
+server cleanly. `--set` overrides an arg for one start (`--set n-cpu-moe=` removes it, so `--fit` decides the split).
+
+Shell completion (model ids and builds come from the config): fish
+`COMPLETE=fish kachelctl | source` (installed here in `~/.local/share/fish/vendor_completions.d/kachelctl.fish`);
+bash/zsh likewise with `COMPLETE=bash` / `COMPLETE=zsh`.
+
+Tuning scripts (until phase 3 replaces them): `scripts/autotune.sh [model]`, `scripts/bench.sh`,
+`scripts/kv-compare.sh`. They read the model's settings from kachelctl (`config.sh: load_model`) and
+start servers with `kachelctl serve --set ...`. Results: [docs/tuning](docs/tuning).
+
+Architecture: [docs/arc42](docs/arc42/README.md).

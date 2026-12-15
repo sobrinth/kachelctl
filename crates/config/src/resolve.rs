@@ -164,6 +164,17 @@ impl Config {
     /// - split (fit ADR): with `n-cpu-moe`/`cpu-moe` the split is pinned (`fit = "off"`,
     ///   `n-gpu-layers = "all"`), otherwise `fit = "on"` with the harness `fit-target`.
     pub fn launch_args(&self, model: &Model, family: Option<&str>) -> (Table, Vec<Issue>) {
+        self.launch_args_with(model, family, &[])
+    }
+
+    /// [`Config::launch_args`] with overrides on top of all layers, before the policies (so removing
+    /// `n-cpu-moe` brings back `--fit`). `None` removes a key. Set `ctx-size` via `model.capabilities.context`.
+    pub fn launch_args_with(
+        &self,
+        model: &Model,
+        family: Option<&str>,
+        overrides: &[(String, Option<Value>)],
+    ) -> (Table, Vec<Issue>) {
         let mut issues = Vec::new();
         let mut args = self.harness.args.clone();
         overlay(&mut args, &self.registry.defaults.args);
@@ -171,6 +182,12 @@ impl Config {
             overlay(&mut args, &layer.args);
         }
         overlay(&mut args, &model.args);
+        for (key, value) in overrides {
+            match value {
+                Some(value) => args.insert(key.clone(), value.clone()),
+                None => args.remove(key),
+            };
+        }
 
         match (
             args.get("ctx-size").map(Value::as_integer),

@@ -10,7 +10,12 @@ Values are resolved from lowest to highest priority:
 3. `[families.<arch>]`: per model family, e.g. recommended sampling for Qwen4. Model cards recommend per family, not
    per quant (Lemonade's pattern).
 4. The `inherits` chain, then the model entry itself.
-5. CLI overrides (`kachelctl serve qwen4 -- --ctx-size 32768`).
+5. `--set key=value` on `serve`/`run`, for one start (`key=` removes an arg; `ctx-size` sets the context).
+6. Policies on the result: `ctx-size` from `capabilities.context`; `n-cpu-moe` set → `fit=off` + all layers on the
+   GPU, otherwise `fit=on` + `fit-target`. Because `--set` comes before the policies, `--set n-cpu-moe=` brings back
+   `--fit`.
+7. Raw extra args after `--`, appended to the command line unvalidated (llama.cpp: for most flags the last occurrence wins; list flags such
+   as `override-tensor` accumulate).
 
 ```toml
 [defaults.args]

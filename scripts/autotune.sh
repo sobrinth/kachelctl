@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Automated tuning for a profile. Runs unattended (about 1-2 h, --quick about 40 min) and writes
-#   docs/tuning/<profile>/<date>/{summary.md, bench.jsonl, server.jsonl, quality/, decisions.txt, logs}
-# It never changes the profile: summary.md ends with suggested profile lines for you to copy.
+# Automated tuning for a model from models.toml. Runs unattended (about 1-2 h, --quick about 40 min) and writes
+#   docs/tuning/<model>/<date>/{summary.md, bench.jsonl, server.jsonl, quality/, decisions.txt, logs}
+# It never changes models.toml: summary.md ends with suggested [models.<id>.args] lines for you to copy.
+# Servers are started with `kachelctl serve <model> --set ...`, so everything not tuned comes from models.toml.
 #
-#   scripts/autotune.sh                      # profile qwen4, all stages
+#   scripts/autotune.sh                      # model qwen4, all stages
 #   scripts/autotune.sh qwen4 --quick        # fewer variants, 2 repetitions
 #   scripts/autotune.sh qwen4 --stages 3,4   # only server + quality stages (needs NC= UB= env, see below)
 #   scripts/autotune.sh qwen4 --moe-cache    # additionally run llama.cpp's moe-cache-tune.py (experimental)
@@ -24,7 +25,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 source "$HERE/config.sh"
 
-PROFILE="${1:-qwen4}"; [ $# -gt 0 ] && shift
+PROFILE="${1:-qwen4}"; [ $# -gt 0 ] && shift   # model id
 QUICK=0; STAGES="1,2,3,4"; MOE_CACHE=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,19 +42,13 @@ REPS="${REPS:-$([ $QUICK = 1 ] && echo 2 || echo 3)}"
 UB_LIST="${UB_LIST:-$([ $QUICK = 1 ] && echo "512 2048" || echo "512 2048 4096")}"
 NCMOE_START="${NCMOE_START:-36}"   # first n-cpu-moe tried (Qwen4 has 40 layers); descends from here
 NCMOE_STEP="${NCMOE_STEP:-4}"      # step while descending; the last gap is refined by 2
-URL="http://$HOST:$PORT"
 LIB=(python3 -I "$HERE/scripts/autotune_lib.py")
 PROMPTS="$HERE/prompts/quality.toml"
 LONGFILE="$HERE/CHECKLIST.md"      # ~5k tokens of text for the prompt-processing / prompt-cache test
 
-# ---- profile & model ------------------------------------------------------------------------------
-MODEL=""; LAZY_MODE=""; LOAD_MODE=""; CTX=""
-# shellcheck source=/dev/null
-source "$HERE/profiles/$PROFILE.conf"
-[[ "$MODEL" == /* ]] || MODEL="$MODELS_DIR/$MODEL"
-# shellcheck disable=SC2086
-for f in $MODEL; do [ -f "$f" ] && { MODEL="$f"; break; }; done
-[ -f "$MODEL" ] || { echo "model missing: $MODEL (scripts/download.sh ${DOWNLOAD_PRESET:-$PROFILE})"; exit 1; }
+# ---- model (resolved by kachelctl; env vars win, see config.sh load_model) ------------------------
+load_model "$PROFILE"
+URL="http://$HOST:$PORT"
 for b in llama-bench llama-server; do
   [ -x "$LLAMA_BIN/$b" ] || { echo "$b missing - run kachelctl build"; exit 1; }
 done
@@ -213,11 +208,33 @@ stop_server() {
   SRV_PID=""
 }
 trap stop_server EXIT
+# set_args VAR=value...: the variant's settings as `kachelctl serve --set` overrides (empty = remove the arg).
+set_args() {
+  local kv var val
+  for kv in "$@"; do
+    var="${kv%%=*}"; val="${kv#*=}"
+    case "$var" in
+      N_CPU_MOE) echo "--set"; echo "n-cpu-moe=$val" ;;   # empty: --fit decides the split
+      UBATCH)    echo "--set"; echo "ubatch-size=$val" ;;
+      BATCH)     echo "--set"; echo "batch-size=$val" ;;
+      THREADS)   echo "--set"; echo "threads=$val" ;;
+      LAZY_MODE) echo "--set"; echo "lazy-mode=$val" ;;
+      LOAD_MODE) echo "--set"; echo "load-mode=$val" ;;
+      CTX)       echo "--set"; echo "ctx-size=$val" ;;
+      KV_TYPE)   echo "--set"; echo "cache-type-k=${val%/*}"; echo "--set"; echo "cache-type-v=${val#*/}" ;;
+      MTP) if [ "$val" = 1 ]; then printf '%s\n' --set spec-type=draft-mtp --set spec-draft-n-max="${MTP_DRAFT:-2}"
+           else printf '%s\n' --set spec-type= --set spec-draft-n-max=; fi ;;
+      *) echo "autotune: no --set mapping for $var" >&2; return 1 ;;
+    esac
+  done
+}
 start_server() {  # start_server VARIANT [VAR=value...] ; returns 1 if it dies or never gets healthy
   local variant="$1"; shift
+  local sets
+  mapfile -t sets < <(set_args "$@") || return 1
   wait_gpu_free || true
   echo "[server] $variant: $*"
-  env "$@" "$HERE/serve.sh" "$PROFILE" "${PIN_ARGS[@]}" > "$OUT/server-$variant.log" 2>&1 &
+  kachelctl serve "$PROFILE" "${sets[@]}" -- "${PIN_ARGS[@]}" > "$OUT/server-$variant.log" 2>&1 &
   SRV_PID=$!
   for _ in $(seq 900); do
     curl -sf -m 2 "$URL/health" >/dev/null 2>&1 && return 0
@@ -249,8 +266,8 @@ run_variant() {
 gt() { python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > float(sys.argv[2]) * float(sys.argv[3]) else 1)" "$@"; }
 
 ENV_BASE=(UBATCH="$UB" BATCH="$B" THREADS="$THREADS_BEST" LAZY_MODE="$LZ" LOAD_MODE="$LM" MTP=0)
-FINAL_NCMOE="${N_CPU_MOE:-}"     # profile value unless stage 3 decides (empty = --fit)
-MTP_FINAL="${MTP_ON:-${MTP:-0}}" # profile value unless stage 3 decides; MTP_ON overrides
+FINAL_NCMOE="${N_CPU_MOE:-}"     # models.toml value unless stage 3 decides (empty = --fit)
+MTP_FINAL="${MTP_ON:-${MTP:-0}}" # models.toml value unless stage 3 decides; MTP_ON overrides
 
 # ---- stage 3: real server ------------------------------------------------------------------------------
 if has_stage 3; then
@@ -361,24 +378,26 @@ if [ $MOE_CACHE = 1 ] && [ -f "$LLAMA_SRC/scripts/moe-cache-tune.py" ]; then
     > "$OUT/moe-cache.txt" 2>&1 || echo "moe-cache-tune failed (see moe-cache.txt)"
 fi
 
-# ---- suggested profile lines ----------------------------------------------------------------------------
+# ---- suggested models.toml lines ------------------------------------------------------------------------
 {
   echo
-  echo "# --- suggested lines for profiles/$PROFILE.conf ---"
-  echo "UBATCH=$UB"
-  echo "BATCH=$B"
-  echo "THREADS=$THREADS_BEST"
-  [ ${#PIN_ARGS[@]} -gt 0 ] && echo "EXTRA_ARGS=(${PIN_ARGS[*]})"
-  [ "$LZ" != "$LAZY_MODE" ] && echo "LAZY_MODE=$LZ"
-  [ "$LM" != "$LOAD_MODE" ] && echo "LOAD_MODE=$LM"
-  if ! has_stage 3; then echo "# N_CPU_MOE: stage 3 not run"
-  elif [ -n "$FINAL_NCMOE" ]; then echo "N_CPU_MOE=$FINAL_NCMOE"; else echo "# N_CPU_MOE stays empty (--fit)"; fi
-  echo "MTP=$MTP_FINAL"
+  echo "# --- suggested lines for [models.$PROFILE.args] in models.toml ---"
+  echo "ubatch-size = $UB"
+  echo "batch-size = $B"
+  echo "threads = $THREADS_BEST"
+  if [ ${#PIN_ARGS[@]} -gt 0 ]; then echo "cpu-mask = \"${PIN_ARGS[1]}\""; echo "cpu-strict = 1"; fi
+  [ "$LZ" != "$LAZY_MODE" ] && echo "lazy-mode = \"$LZ\""
+  [ "$LM" != "$LOAD_MODE" ] && echo "load-mode = \"$LM\""
+  if ! has_stage 3; then echo "# n-cpu-moe: stage 3 not run"
+  elif [ -n "$FINAL_NCMOE" ]; then echo "n-cpu-moe = $FINAL_NCMOE"; else echo "# no n-cpu-moe (--fit decides the split)"; fi
+  if [ "$MTP_FINAL" = 1 ]; then echo "spec-type = \"draft-mtp\""; echo "spec-draft-n-max = ${MTP_DRAFT:-2}"
+  else echo "# no spec-type (MTP off)"; fi
   if [ -n "$CTX_PICK" ]; then
-    echo "# context (stage 5): use these instead of the N_CPU_MOE above for the long-context setup"
-    echo "CTX=$PC_CTX"
-    echo "KV_TYPE=$PC_KV"
-    echo "N_CPU_MOE=$((PC_N + ${CTX_MARGIN:-1}))   # tightest surviving split $PC_N + ${CTX_MARGIN:-1} layer(s) VRAM margin"
+    echo "# context (stage 5): use these instead of the n-cpu-moe above for the long-context setup"
+    echo "# capabilities.context = $PC_CTX"
+    echo "cache-type-k = \"${PC_KV%/*}\""
+    echo "cache-type-v = \"${PC_KV#*/}\""
+    echo "n-cpu-moe = $((PC_N + ${CTX_MARGIN:-1}))   # tightest surviving split $PC_N + ${CTX_MARGIN:-1} layer(s) VRAM margin"
   fi
 } >> "$DECISIONS"
 "${LIB[@]}" report "$OUT"

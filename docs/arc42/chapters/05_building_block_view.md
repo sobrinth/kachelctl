@@ -11,7 +11,8 @@ local-llm/                      (git; backed up via remote, see chapter 7)
 ├── templates/                  optional chat-template overrides (.jinja), referenced from models.toml
 ├── crates/                     the Rust workspace (below)
 ├── docs/arc42/                 this documentation
-└── CHECKLIST.md, serve.sh, …   phase 0 (bash), removed in phase 2
+├── scripts/                    tuning (bash) until phase 3: models via config.sh load_model, servers via kachelctl
+└── CHECKLIST.md                setup and usage walkthrough
 
 ~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (bin/, build-info.toml)
 ~/.local/share/kachelctl/builds/.work/<name>/      worktree + cmake tree per build name (incremental)
