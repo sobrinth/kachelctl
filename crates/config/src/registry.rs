@@ -36,6 +36,9 @@ pub struct Entry {
     pub files: Option<Vec<String>>,
     /// Vision projector, relative like `files`.
     pub mmproj: Option<String>,
+    /// Separate speculative-decoding head (e.g. an MTP sidecar GGUF), relative like `files`: passed as
+    /// `--spec-draft-model`.
+    pub draft: Option<String>,
     /// Family override. Normally read from the GGUF (`general.architecture`).
     pub family: Option<String>,
     pub build: Option<String>,

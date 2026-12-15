@@ -4,6 +4,20 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-15: qwen4-abliterated-ud (Qwara UD-Q4_K_M)
+
+| variant | prose | code | edit | prompt | VRAM |
+|---|---|---|---|---|---|
+| qwen4 args + separate MTP head (Q8_0, `draft`), n-cpu-moe 31 | out of VRAM at load | | | | |
+| same, n-cpu-moe 33 | out of VRAM under load | | | | |
+| MTP head experts on CPU (`spec-draft-cpu-moe`), n-cpu-moe 32 | 53.0 | 59.8 | 213.6 | 2183 | 13.7 GB |
+| no MTP (`spec-type = ngram-mod`), n-cpu-moe 31 | 54.4 | 54.5 | 199.4 | 2420 | 11.8 GB |
+| **no MTP, n-cpu-moe 28** (adopted) | 58.3 | 58.9 | 212.6 | 2851 | 13.2 GB |
+
+The sidecar MTP head loads as a separate draft model with its own context, unlike the embedded head of the
+official quant. Prompt suite 6/6 and both tool-call prompts pass. German: 1 of 5 answers (and the suite answer)
+contained stray Chinese tokens at temperature 1, qwen4 0 of 5; English clean on both.
+
 ## 2026-12-15: agent harness use
 
 Details in [docs/agents.md](../agents.md). Tool calls (parallel, streamed, OpenAI and Anthropic API) parse

@@ -52,9 +52,7 @@ impl RunInfo {
             Err(_) => String::new(),
         };
         let files = model
-            .files
-            .iter()
-            .chain(model.mmproj.iter())
+            .local_files()
             .map(|p| FileRef {
                 path: cfg.lock_key(p).unwrap_or_else(|| p.display().to_string()),
                 sha256: cfg.locked_file(p).map(|f| f.sha256.clone()),

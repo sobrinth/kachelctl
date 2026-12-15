@@ -34,6 +34,8 @@ pub struct Model {
     /// Absolute paths. The first is passed as `--model`.
     pub files: Vec<PathBuf>,
     pub mmproj: Option<PathBuf>,
+    /// Speculative-decoding head file (`--spec-draft-model`).
+    pub draft: Option<PathBuf>,
     /// Family set explicitly in the registry (otherwise read from the GGUF by the caller).
     pub family: Option<String>,
     pub build: String,
@@ -77,6 +79,16 @@ impl Issue {
     }
 }
 
+impl Model {
+    /// Every local file the model needs: `files`, `mmproj`, `draft`.
+    pub fn local_files(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files
+            .iter()
+            .chain(self.mmproj.iter())
+            .chain(self.draft.iter())
+    }
+}
+
 impl Config {
     /// Resolves a model entry with its `inherits` chain.
     pub fn model(&self, id: &str) -> Result<Model> {
@@ -112,6 +124,7 @@ impl Config {
         let mut source = None;
         let mut files = None;
         let mut mmproj = None;
+        let mut draft = None;
         let mut family = None;
         let mut build = None;
         let mut provenance = None;
@@ -124,6 +137,7 @@ impl Config {
             source = entry.source.clone().or(source);
             files = entry.files.clone().or(files);
             mmproj = entry.mmproj.clone().or(mmproj);
+            draft = entry.draft.clone().or(draft);
             family = entry.family.clone().or(family);
             build = entry.build.clone().or(build);
             provenance = entry.provenance.or(provenance);
@@ -155,6 +169,7 @@ impl Config {
             source,
             files,
             mmproj: mmproj.map(|m| resolve_path(&base, &m)),
+            draft: draft.map(|d| resolve_path(&base, &d)),
             family,
             build,
             provenance: provenance.unwrap_or_default(),

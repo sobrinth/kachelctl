@@ -154,13 +154,11 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
         check_args(&mut findings, Some(id), "args", &entry.args, known);
 
         let missing: Vec<&Path> = model
-            .files
-            .iter()
-            .chain(model.mmproj.iter())
+            .local_files()
             .map(|p| p.as_path())
             .filter(|p| !p.is_file())
             .collect();
-        for path in model.files.iter().chain(model.mmproj.iter()) {
+        for path in model.local_files() {
             match cfg.file_state(path) {
                 FileState::Missing => findings.warning(
                     Some(id),

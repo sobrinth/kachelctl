@@ -35,7 +35,7 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool, sets: &[String
         warn!("{message}");
         Ok(())
     };
-    for path in model.files.iter().chain(model.mmproj.iter()) {
+    for path in model.local_files() {
         match cfg.file_state(path) {
             FileState::Missing => soft(format!(
                 "model file missing: {} (kachelctl pull {id})",
@@ -58,6 +58,26 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool, sets: &[String
         }
     };
     let (mut args, issues) = cfg.launch_args_with(&model, family.as_deref(), &overrides);
+    // The draft file only serves draft-* speculation types: `--set spec-type=ngram-mod` runs without it.
+    let wants_draft = args
+        .get("spec-type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.contains("draft-"));
+    if let Some(draft) = &model.draft
+        && wants_draft
+        && matches!(tool, Tool::Server | Tool::Cli)
+    {
+        if args.contains_key("spec-draft-model") {
+            soft(format!(
+                "{id}: both `draft` and args.spec-draft-model are set: keep one"
+            ))?;
+        } else {
+            args.insert(
+                "spec-draft-model".into(),
+                Value::String(draft.display().to_string()),
+            );
+        }
+    }
     if matches!(tool, Tool::Server | Tool::Cli) && !model.effort_aliases.is_empty() {
         if args.contains_key("chat-template-file") || args.contains_key("chat-template") {
             warn!("{id}: effort_aliases ignored, the args set their own chat template");

@@ -114,9 +114,7 @@ async fn serve_router(cfg: &Config, args: &ServeArgs, json: bool) -> Result<Exit
             continue;
         }
         let missing = model
-            .files
-            .iter()
-            .chain(model.mmproj.iter())
+            .local_files()
             .any(|p| cfg.file_state(p) == FileState::Missing);
         if missing {
             warn!("{id}: not downloaded, left out (kachelctl pull {id})");

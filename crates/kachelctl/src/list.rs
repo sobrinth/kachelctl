@@ -23,15 +23,18 @@ pub fn list(cfg: &Config, json: bool) -> Result<ExitCode> {
     for id in cfg.model_ids() {
         let entry = cfg.registry.models.get(id);
         let row = match cfg.model(id) {
-            Ok(model) => Row {
-                id: id.to_owned(),
-                default: id == cfg.harness.default_model,
-                downloaded: model.files.iter().chain(model.mmproj.iter()).all(|f| f.is_file()),
-                inherits: model.chain.get(1).cloned(),
-                context: model.capabilities.context,
-                provenance: model.provenance,
-                description: model.description,
-            },
+            Ok(model) => {
+                let downloaded = model.local_files().all(|f| f.is_file());
+                Row {
+                    downloaded,
+                    id: id.to_owned(),
+                    default: id == cfg.harness.default_model,
+                    inherits: model.chain.get(1).cloned(),
+                    context: model.capabilities.context,
+                    provenance: model.provenance,
+                    description: model.description,
+                }
+            }
             // Broken entries are listed; `check` explains them.
             Err(_) => Row {
                 id: id.to_owned(),

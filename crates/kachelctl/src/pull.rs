@@ -108,7 +108,7 @@ impl Session<'_> {
         let repo = source.hf.as_str();
         let repo_dir = self.cfg.harness.models_dir.join(repo);
         let mut wanted = BTreeSet::new();
-        for path in model.files.iter().chain(model.mmproj.iter()) {
+        for path in model.local_files() {
             let rel = path.strip_prefix(&repo_dir).map_err(|_| {
                 Error::Refused(format!(
                     "{id}: {} is not inside {}",
