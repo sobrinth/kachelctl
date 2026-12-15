@@ -14,7 +14,7 @@ use crate::{Error, Result};
 #[derive(Debug, clap::Args)]
 pub struct BuildArgs {
     /// Build name from harness.toml [builds]
-    #[arg(long, default_value = "stable")]
+    #[arg(long, default_value = "stable", add = crate::complete::builds())]
     build: String,
     /// Move the pin to the newest commit of llama_cpp.track (harness.toml)
     #[arg(long, conflicts_with_all = ["git_ref", "pr"])]

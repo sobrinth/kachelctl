@@ -20,7 +20,7 @@ pub struct AskArgs {
     #[arg(long, short)]
     system: Option<String>,
     /// Model id (router mode; a single-model server ignores it)
-    #[arg(long, short)]
+    #[arg(long, short, add = crate::complete::models())]
     model: Option<String>,
     /// Thinking on or off for this request (chat_template_kwargs.enable_thinking)
     #[arg(long, value_parser = ["on", "off"])]

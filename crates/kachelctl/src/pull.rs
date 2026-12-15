@@ -18,6 +18,7 @@ use crate::{Error, Result};
 #[derive(Debug, clap::Args)]
 pub struct PullArgs {
     /// Model ids from models.toml [default: default_model]
+    #[arg(add = crate::complete::models())]
     models: Vec<String>,
     /// All models in models.toml
     #[arg(long, conflicts_with = "models")]

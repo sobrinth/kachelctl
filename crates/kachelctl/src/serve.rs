@@ -13,6 +13,7 @@ use crate::{Error, Result, launch};
 #[derive(Debug, clap::Args)]
 pub struct ServeArgs {
     /// Model id from models.toml [default: default_model from harness.toml]
+    #[arg(add = crate::complete::models())]
     model: Option<String>,
     /// Router mode: offer all downloaded models (or harness.toml [router] models), loaded on request
     #[arg(long, conflicts_with = "model")]

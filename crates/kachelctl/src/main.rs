@@ -4,6 +4,7 @@ mod ask;
 mod build;
 mod check;
 mod client;
+mod complete;
 mod doctor;
 mod gpu;
 mod inspect;
@@ -19,7 +20,7 @@ mod verified;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use config::{Config, Model};
 use tracing_subscriber::EnvFilter;
 
@@ -49,7 +50,7 @@ enum Command {
     /// Print the bin directory of a build (for scripts: LLAMA_BIN="$(kachelctl bin)")
     Bin {
         /// Build name from harness.toml [builds]
-        #[arg(long, default_value = "stable")]
+        #[arg(long, default_value = "stable", add = complete::builds())]
         build: String,
     },
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
@@ -103,6 +104,8 @@ fn main() -> ExitCode {
         .with_target(false)
         .init();
 
+    // `COMPLETE=fish kachelctl | source`: completion requests are answered here and exit.
+    clap_complete::CompleteEnv::with_factory(Cli::command).complete();
     let cli = Cli::parse();
     match run(cli) {
         Ok(code) => code,

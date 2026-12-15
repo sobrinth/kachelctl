@@ -12,6 +12,7 @@ use crate::Result;
 #[derive(Debug, clap::Args)]
 pub struct InspectArgs {
     /// Model id from models.toml, or a path to a .gguf file
+    #[arg(add = crate::complete::models_or_files())]
     target: String,
     /// List every metadata key (arrays as type and length)
     #[arg(long)]

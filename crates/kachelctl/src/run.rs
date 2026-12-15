@@ -12,6 +12,7 @@ use crate::{Error, Result, launch};
 #[derive(Debug, clap::Args)]
 pub struct RunArgs {
     /// Model id from models.toml [default: default_model from harness.toml]
+    #[arg(add = crate::complete::models())]
     model: Option<String>,
     /// Print the command and exit
     #[arg(long)]
