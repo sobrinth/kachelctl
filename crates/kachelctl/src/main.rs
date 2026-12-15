@@ -1,7 +1,9 @@
 //! kachelctl: configure, start and supervise llama.cpp for this workstation.
 
+mod ask;
 mod build;
 mod check;
+mod client;
 mod doctor;
 mod gpu;
 mod inspect;
@@ -10,6 +12,7 @@ mod list;
 mod pull;
 mod run;
 mod serve;
+mod status;
 mod supervise;
 mod verified;
 
@@ -53,6 +56,10 @@ enum Command {
     Serve(serve::ServeArgs),
     /// Chat with a model in the terminal (llama-cli, same config as serve)
     Run(run::RunArgs),
+    /// Is the server up, what does it serve, how fast has it been, VRAM
+    Status,
+    /// Send one prompt to the running server (streamed: thinking, answer, speed)
+    Ask(ask::AskArgs),
     /// Download a model's files, verify their sha256 and pin them in kachel.lock
     Pull(pull::PullArgs),
     /// Show GGUF metadata of a model or file, next to the configured values
@@ -77,6 +84,12 @@ pub enum Error {
     },
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error("{url}: {source}")]
+    Http {
+        url: String,
+        #[source]
+        source: reqwest::Error,
+    },
     #[error("{0}")]
     Refused(String),
 }
@@ -129,6 +142,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
         Command::Run(args) => run::run(&cfg, args, cli.json),
+        Command::Status => runtime()?.block_on(status::status(&cfg, cli.json)),
+        Command::Ask(args) => runtime()?.block_on(ask::ask(&cfg, args, cli.json)),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),
         Command::Inspect(args) => inspect::inspect(&cfg, args, cli.json),
     }

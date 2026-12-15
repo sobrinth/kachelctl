@@ -14,6 +14,7 @@ clap.workspace = true
 config.workspace = true
 gguf.workspace = true
 hub.workspace = true
+reqwest.workspace = true
 nix.workspace = true
 nvml-wrapper.workspace = true
 sd-notify.workspace = true

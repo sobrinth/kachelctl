@@ -1,0 +1,200 @@
+//! `kachelctl status`: is the server up, what does it serve, how busy and how fast has it been, VRAM.
+
+use std::collections::HashMap;
+use std::process::ExitCode;
+
+use config::Config;
+use serde_json::{Value, json};
+
+use crate::Result;
+use crate::client::Client;
+
+pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
+    let client = Client::new(cfg)?;
+    let health = client
+        .get("/health")
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await;
+    let up = matches!(&health, Ok(r) if r.status().is_success());
+    let loading = matches!(&health, Ok(r) if r.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE);
+
+    let mut out = serde_json::Map::new();
+    out.insert("url".into(), json!(client.base));
+    out.insert(
+        "state".into(),
+        json!(if up {
+            "up"
+        } else if loading {
+            "loading"
+        } else {
+            "down"
+        }),
+    );
+
+    if up {
+        if let Some(props) = client.json("/props").await {
+            out.insert("model".into(), props["model_alias"].clone());
+            out.insert("model_path".into(), props["model_path"].clone());
+            out.insert("build".into(), props["build_info"].clone());
+            out.insert(
+                "n_ctx".into(),
+                props["default_generation_settings"]["n_ctx"].clone(),
+            );
+            out.insert("sleeping".into(), props["is_sleeping"].clone());
+        }
+        // Router mode lists several models with their state.
+        if let Some(models) = client.json("/models").await
+            && let Some(list) = models["data"].as_array()
+            && list.iter().any(|m| m.get("status").is_some())
+        {
+            let rows: Vec<Value> = list
+                .iter()
+                .map(|m| json!({ "id": m["id"], "status": m["status"]["value"] }))
+                .collect();
+            out.insert("models".into(), json!(rows));
+        }
+        if let Some(slots) = client.json("/slots").await.and_then(|s| s.as_array().cloned()) {
+            let busy = slots.iter().filter(|s| s["is_processing"] == json!(true)).count();
+            out.insert("slots".into(), json!({ "total": slots.len(), "busy": busy }));
+        }
+        if let Some(metrics) = client.text("/metrics").await {
+            out.insert("metrics".into(), summarize(&parse_metrics(&metrics)));
+        }
+    }
+    if let Ok(gpu) = crate::gpu::probe() {
+        out.insert("gpu".into(), json!(gpu.devices));
+    }
+
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&Value::Object(out))?);
+    } else {
+        print_human(cfg, &out);
+    }
+    Ok(if up { ExitCode::SUCCESS } else { ExitCode::from(3) })
+}
+
+fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
+    let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("?").to_owned();
+    println!("server   {} {}", s("url"), s("state"));
+    if o.get("state") == Some(&json!("up")) {
+        if let Some(models) = o.get("models").and_then(Value::as_array) {
+            let list: Vec<String> = models
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{} ({})",
+                        m["id"].as_str().unwrap_or("?"),
+                        m["status"].as_str().unwrap_or("?")
+                    )
+                })
+                .collect();
+            println!("models   {}", list.join(", "));
+        } else {
+            let model = s("model");
+            let pinned = o
+                .get("model_path")
+                .and_then(Value::as_str)
+                .map(|p| match cfg.file_state(std::path::Path::new(p)) {
+                    config::FileState::Pinned => "pinned",
+                    _ => "not pinned",
+                })
+                .unwrap_or("?");
+            let ctx = o.get("n_ctx").map(Value::to_string).unwrap_or_default();
+            println!(
+                "model    {model}, context {ctx}, {pinned}, llama.cpp {}",
+                s("build")
+            );
+        }
+        if let Some(slots) = o.get("slots") {
+            println!("slots    {} busy of {}", slots["busy"], slots["total"]);
+        }
+        if let Some(m) = o.get("metrics") {
+            let f = |k: &str| m.get(k).and_then(Value::as_f64);
+            let mut parts = vec![format!(
+                "{} prompt tokens ({} cached), {} generated",
+                f("prompt_tokens").unwrap_or(0.0),
+                f("prompt_tokens_cached").unwrap_or(0.0),
+                f("generated_tokens").unwrap_or(0.0)
+            )];
+            if let Some(pp) = f("prompt_tok_s") {
+                parts.push(format!("prompt {pp:.0} tok/s"));
+            }
+            if let Some(tg) = f("generation_tok_s") {
+                parts.push(format!("generation {tg:.1} tok/s"));
+            }
+            if let Some(acc) = f("draft_acceptance") {
+                parts.push(format!("drafts accepted {:.0}%", acc * 100.0));
+            }
+            println!("served   {}", parts.join(", "));
+        }
+    }
+    if let Some(devices) = o.get("gpu").and_then(Value::as_array) {
+        for d in devices {
+            let total = d["total_mib"].as_u64().unwrap_or(0);
+            let free = d["free_mib"].as_u64().unwrap_or(0);
+            let procs: Vec<String> = d["processes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with("llama")))
+                .map(|p| format!("{} {} MiB", p["name"].as_str().unwrap_or("?"), p["used_mib"]))
+                .collect();
+            println!(
+                "gpu      {}: {} of {total} MiB used{}",
+                d["name"].as_str().unwrap_or("?"),
+                total.saturating_sub(free),
+                if procs.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", procs.join(", "))
+                }
+            );
+        }
+    }
+}
+
+/// Prometheus text format: `name value` lines, `#` comments.
+fn parse_metrics(text: &str) -> HashMap<String, f64> {
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let (name, value) = l.rsplit_once(' ')?;
+            Some((
+                name.trim_start_matches("llamacpp:").to_owned(),
+                value.parse().ok()?,
+            ))
+        })
+        .collect()
+}
+
+fn summarize(m: &HashMap<String, f64>) -> Value {
+    let get = |k: &str| m.get(k).copied().unwrap_or(0.0);
+    let ratio = |a: f64, b: f64| (b > 0.0).then_some(a / b);
+    json!({
+        "prompt_tokens": get("prompt_tokens_total"),
+        "prompt_tokens_cached": get("prompt_tokens_cached_total"),
+        "generated_tokens": get("tokens_predicted_total"),
+        "prompt_tok_s": ratio(get("prompt_tokens_total"), get("prompt_seconds_total")),
+        "generation_tok_s": ratio(get("tokens_predicted_total"), get("tokens_predicted_seconds_total")),
+        "draft_acceptance": ratio(get("spec_decode_num_accepted_tokens_total"), get("spec_decode_num_draft_tokens_total")),
+        "requests_processing": get("requests_processing"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metrics() {
+        let m = parse_metrics(
+            "# HELP x\nllamacpp:prompt_tokens_total 64\nllamacpp:prompt_seconds_total 2\n\
+             llamacpp:spec_decode_num_draft_tokens_total 12\nllamacpp:spec_decode_num_accepted_tokens_total 9\n",
+        );
+        let s = summarize(&m);
+        assert_eq!(s["prompt_tok_s"], json!(32.0));
+        assert_eq!(s["draft_acceptance"], json!(0.75));
+        assert_eq!(s["generation_tok_s"], Value::Null);
+    }
+}

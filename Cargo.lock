@@ -826,6 +826,7 @@ dependencies = [
  "hub",
  "nix",
  "nvml-wrapper",
+ "reqwest",
  "sd-notify",
  "serde",
  "serde_json",
