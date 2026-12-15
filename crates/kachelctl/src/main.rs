@@ -16,7 +16,7 @@ use config::{Config, Model};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Configure, start and supervise llama.cpp")]
+#[command(version = env!("KACHELCTL_VERSION"), about = "Configure, start and supervise llama.cpp")]
 struct Cli {
     /// Directory with harness.toml and models.toml [default: nearest one from the current directory up]
     #[arg(long, global = true, env = "KACHEL_CONFIG_DIR", value_name = "DIR")]

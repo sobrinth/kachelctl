@@ -228,6 +228,9 @@ fn io(context: String) -> impl FnOnce(std::io::Error) -> Error {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolVersions {
     pub nvcc: Option<String>,
+    /// Version of the package that owns nvcc (pacman, e.g. `13.5.1-1`). It also provides the CUDA
+    /// runtime libraries the binaries load, so it changes runtime behaviour even without a rebuild.
+    pub cuda: Option<String>,
     /// Host compiler version, e.g. `16.2.1`.
     pub cxx: Option<String>,
     pub cmake: Option<String>,
@@ -238,10 +241,32 @@ pub fn tool_versions(cuda_home: &Path, host_compiler: Option<&Path>) -> ToolVers
     let cxx = host_compiler.unwrap_or(Path::new("g++"));
     ToolVersions {
         nvcc: stdout(&cuda_home.join("bin/nvcc"), &["--version"]).and_then(|out| parse_nvcc(&out)),
+        cuda: package_version(&cuda_home.join("bin/nvcc")),
         cxx: stdout(cxx, &["-dumpfullversion"]).map(|v| v.trim().to_owned()),
         cmake: stdout(Path::new("cmake"), &["--version"]).and_then(|out| last_word_of_first_line(&out)),
         git: stdout(Path::new("git"), &["--version"]).and_then(|out| last_word_of_first_line(&out)),
     }
+}
+
+/// Version of the pacman package owning `file` (`... is owned by cuda 13.5.1-1` → `13.5.1-1`).
+/// `None` without pacman or for unowned files.
+fn package_version(file: &Path) -> Option<String> {
+    let out = Command::new("pacman")
+        .arg("-Qo")
+        .arg(file)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_owner_version(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_owner_version(out: &str) -> Option<String> {
+    let owner = out.lines().next()?.split_once(" is owned by ")?.1;
+    owner.split_whitespace().nth(1).map(str::to_owned)
 }
 
 /// `Cuda compilation tools, release 13.5, V13.5.79` → `13.5.79`.
@@ -278,6 +303,11 @@ mod tests {
             last_word_of_first_line("cmake version 4.5.1\n\nCMake suite").as_deref(),
             Some("4.5.1")
         );
+        assert_eq!(
+            parse_owner_version("/opt/cuda/bin/nvcc is owned by cuda 13.5.1-1\n").as_deref(),
+            Some("13.5.1-1")
+        );
+        assert_eq!(parse_owner_version("error: No package owns /x\n"), None);
     }
 
     #[test]

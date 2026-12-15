@@ -59,6 +59,14 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error(
+        "{path}: {source}\n(written by a newer kachelctl? reinstall: cargo install --path crates/kachelctl)"
+    )]
+    LockParse {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
     #[error("serializing {LOCK_FILE}: {0}")]
     Serialize(#[from] toml::ser::Error),
 }

@@ -43,6 +43,9 @@ pub struct LockedBuild {
     pub cmake_flags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nvcc: Option<String>,
+    /// Version of the package providing the CUDA toolkit and runtime libraries (pacman, e.g. `13.5.1-1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cuda: Option<String>,
     /// Version of the host compiler (the one in `CMAKE_CUDA_HOST_COMPILER`, else `g++`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cxx: Option<String>,
@@ -65,12 +68,12 @@ impl Lock {
                 });
             }
         };
-        let lock: Lock = toml::from_str(&text).map_err(|source| Error::Parse {
+        let lock: Lock = toml::from_str(&text).map_err(|source| Error::LockParse {
             path: path.to_owned(),
             source,
         })?;
         if lock.version != VERSION {
-            return Err(Error::Parse {
+            return Err(Error::LockParse {
                 path: path.to_owned(),
                 source: serde::de::Error::custom(format!(
                     "lock version {} (expected {VERSION})",
@@ -113,6 +116,7 @@ mod tests {
                 from: "checkout".into(),
                 cmake_flags: vec!["-DGGML_CUDA=ON".into()],
                 nvcc: Some("13.5.79".into()),
+                cuda: Some("13.5.1-1".into()),
                 cxx: None,
                 cmake: None,
                 driver: None,
@@ -157,6 +161,7 @@ mod location_tests {
                 from: "master".into(),
                 cmake_flags: vec![],
                 nvcc: None,
+                cuda: None,
                 cxx: None,
                 cmake: None,
                 driver: None,

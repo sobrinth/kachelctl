@@ -37,6 +37,9 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 
 - 2026-12-15 (implemented for builds): `kachel.lock` is a tooling file (no comments, flat entries):
   `version = 1` and one `[builds.<name>]` table per build with `commit`, `from` (track branch, tag, `pr/N` or
-  `checkout`), `cmake_flags` (effective, incl. `CMAKE_CUDA_HOST_COMPILER`) and plain version strings `nvcc`, `cxx`,
-  `cmake`, `driver`. Model file entries come with `pull` (phase 2). Each build dir carries the same record as
+  `checkout`), `cmake_flags` (effective, incl. `CMAKE_CUDA_HOST_COMPILER`) and plain version strings `nvcc`, `cuda` (pacman
+  package providing nvcc and the runtime libraries the binaries load), `cxx`, `cmake`, `driver`. Model file entries come with `pull` (phase 2). Each build dir carries the same record as
   `build-info.toml`, so an existing build is re-adopted into the lock without compiling.
+- 2026-12-15: kachelctl's own commit is not in the lock while tool and config share this repo (the commit
+  containing the lock already identifies it). It is embedded in the binary (`--version`, `doctor`:
+  `kachelctl.stale`). If kachelctl is ever distributed separately from the config repo, add a `generator` field.

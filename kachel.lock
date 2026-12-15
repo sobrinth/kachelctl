@@ -12,6 +12,7 @@ cmake_flags = [
     "-DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++",
 ]
 nvcc = "13.5.79"
+cuda = "13.5.1-1"
 cxx = "16.2.1"
 cmake = "4.5.1"
 driver = "620.85.02"

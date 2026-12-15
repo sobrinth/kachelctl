@@ -99,6 +99,7 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
                 from: from.clone(),
                 cmake_flags: flags.clone(),
                 nvcc: tools.nvcc,
+                cuda: tools.cuda,
                 cxx: tools.cxx,
                 cmake: tools.cmake,
                 driver: crate::gpu::probe().ok().map(|gpu| gpu.driver),
