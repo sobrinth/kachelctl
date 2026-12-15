@@ -34,8 +34,9 @@ files = ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]
 # 128k: generation barely slows as it fills (sparse attention). Long documents: qwen4-long
 capabilities = { context = 131072, tools = true, reasoning = true, vision = false }
 # The template knows low | high | xhigh | off and fails a request with any other level (HTTP 400). Agent harnesses
-# send OpenAI levels: medium keeps the configured default (low), max is the deepest.
-effort_aliases = { minimal = "low", medium = "low", max = "xhigh" }
+# send OpenAI levels: medium keeps the configured default (low), max is the deepest. SillyTavern passes its own
+# auto / min unchanged to custom endpoints.
+effort_aliases = { auto = "low", min = "low", minimal = "low", medium = "low", max = "xhigh" }
 
 [models.qwen4.args]
 # KV stays f16 (defaults): with any quantized/mixed KV llama.cpp falls back from the fused sparse-attention
@@ -62,7 +63,7 @@ capabilities = { reasoning = false }
 # reasoning-effort "default": the template rejects an effort level together with thinking off.
 args = { reasoning = "off", reasoning-effort = "default", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
 # Thinking stays off whatever level a client asks for (the template fails a request with thinking off + a level).
-effort_aliases = { minimal = "off", low = "off", medium = "off", high = "off", xhigh = "off", max = "off" }
+effort_aliases = { auto = "off", min = "off", minimal = "off", low = "off", medium = "off", high = "off", xhigh = "off", max = "off" }
 
 [models.qwen4-agent]
 description = "qwen4 for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
