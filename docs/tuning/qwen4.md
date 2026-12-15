@@ -2,6 +2,13 @@
 
 Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
 
+## 2026-12-15: KV re-check on llama.cpp `fdbe49388` (build `stable-fdbe493884ea`)
+
+`kv-compare.sh` with a fresh f16 reference from this build ([logs](qwen4/kv-compare_2026-12-15_0955/)):
+f16 control KLD 0.000000 / same top 100%; **q8_0 KLD 0.0321, same top 95.6%, PPL ratio 1.010**: unchanged from
+build 13314 (0.0324 / 95.6%). The fallback is still taken for quantized KV, so f16 stays. (The control's PPL ratio
+1.0046 with KLD 0 is identical in every run: an offset of the stored reference, not a difference.)
+
 ## 2026-12-15: KV cache type, KL divergence (`scripts/kv-compare.sh`, 4 × 8k-token chunks of docs + C++)
 
 | run vs f16 reference | mean KLD | same top token | PPL ratio |

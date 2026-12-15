@@ -53,8 +53,8 @@ echo "llama.cpp build: $BUILD_ID" | tee "$OUT/build.txt"
 if [ ! -s "$BASE" ]; then
   echo "== reference run (f16 KV) -> $BASE"
   "$LLAMA_BIN/llama-perplexity" "${common[@]}" -ctk f16 -ctv f16 --kl-divergence-base "$BASE" \
-    > "$OUT/f16.log" 2>&1 || { tail -5 "$OUT/f16.log"; exit 1; }
-  grep -E 'Final estimate' "$OUT/f16.log" || true
+    > "$OUT/reference.log" 2>&1 || { tail -5 "$OUT/reference.log"; exit 1; }
+  grep -E 'Final estimate' "$OUT/reference.log" || true
 fi
 
 for kv in $KV_TYPES; do   # "q8_0" = K and V; "f16/q8_0" = K f16, V q8_0
