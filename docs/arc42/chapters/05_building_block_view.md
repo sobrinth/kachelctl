@@ -34,7 +34,7 @@ crates/
 |---|---|---|
 | `kachelctl` | Parse commands, load config, call the other crates, print results | Every command has a `--json` output. |
 | `config` | Parse with `deny_unknown_fields`, resolve `inherits` and architecture defaults, check capabilities against args, read/write the lock | Pure: no I/O besides reading and writing files. Fully unit-testable. |
-| `backend` | `trait Backend { build, known_flags, render_single, render_router, health }`. The `llama_cpp` impl knows cmake, the binaries, the INI format and `--completion-bash` | A second engine is a second impl. A "generic" backend (command template with `{model}`/`{port}`) is a cheap option for experiments. |
+| `backend` | `trait Backend { build, known_flags, render_single, render_router, health }`. The `llama_cpp` impl knows cmake, the binaries, the INI format and the flags from `--help` | A second engine is a second impl. A "generic" backend (command template with `{model}`/`{port}`) is a cheap option for experiments. |
 | `hub` | HF API (`/api/models/<repo>/revision/<rev>`, tree with LFS sha256), downloads with resume, sha256 verification | Uses the `hf-hub` crate, with token and cache dir passed explicitly (it ignores `HF_TOKEN`/`HF_HOME`). Falls back to the `hf` CLI. |
 | `gguf` | Read architecture, layer/expert counts, native context, chat template, `general.sampling.*` defaults | About 1k LOC, like most orchestrators; header only. |
 

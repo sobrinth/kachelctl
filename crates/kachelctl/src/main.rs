@@ -1,0 +1,139 @@
+//! kachelctl: configure, start and supervise llama.cpp for this workstation.
+
+mod check;
+mod list;
+mod serve;
+mod supervise;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use config::{Config, Model};
+use tracing_subscriber::EnvFilter;
+
+#[derive(Debug, Parser)]
+#[command(version, about = "Configure, start and supervise llama.cpp")]
+struct Cli {
+    /// Directory with harness.toml and models.toml [default: nearest one from the current directory up]
+    #[arg(long, global = true, env = "KACHEL_CONFIG_DIR", value_name = "DIR")]
+    config_dir: Option<PathBuf>,
+    /// Machine-readable output on stdout
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// List the models in models.toml
+    List,
+    /// Validate harness.toml and models.toml against the llama.cpp build
+    Check,
+    /// Start llama-server with a model and supervise it (foreground, systemd-ready)
+    Serve(serve::ServeArgs),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Config(#[from] config::Error),
+    #[error(transparent)]
+    Backend(#[from] backend::Error),
+    #[error(transparent)]
+    Gguf(#[from] gguf::Error),
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Refused(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .init();
+
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(code) => code,
+        Err(err) => {
+            let mut message = err.to_string();
+            let mut source = std::error::Error::source(&err);
+            while let Some(cause) = source {
+                // thiserror's `{source}` formatting often already contains the cause.
+                let cause_text = cause.to_string();
+                if !message.contains(&cause_text) {
+                    message.push_str(&format!(": {cause_text}"));
+                }
+                source = cause.source();
+            }
+            tracing::error!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
+    let cwd = std::env::current_dir().map_err(|source| Error::Io {
+        context: "current directory".into(),
+        source,
+    })?;
+    let cfg = Config::discover(cli.config_dir.as_deref(), &cwd)?;
+    match cli.command {
+        Command::List => list::list(&cfg, cli.json),
+        Command::Check => check::check(&cfg, cli.json),
+        Command::Serve(args) => {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map_err(|source| Error::Io {
+                    context: "starting the tokio runtime".into(),
+                    source,
+                })?;
+            runtime.block_on(serve::serve(&cfg, args, cli.json))
+        }
+    }
+}
+
+/// The model's family: set in the registry, or `general.architecture` of its first file.
+pub fn family(model: &Model) -> Result<String> {
+    if let Some(family) = &model.family {
+        return Ok(family.clone());
+    }
+    let first = model.files.first().ok_or_else(|| config::Error::NoFiles {
+        model: model.id.clone(),
+    })?;
+    Ok(gguf::architecture(first)?)
+}
+
+/// A command line as one shell-pasteable string.
+pub fn shell_line(program: &std::path::Path, argv: &[String]) -> String {
+    std::iter::once(program.to_string_lossy().into_owned())
+        .chain(argv.iter().cloned())
+        .map(|arg| shell_quote(&arg))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn shell_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:=,+@%".contains(c));
+    if plain {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', r"'\''"))
+    }
+}

@@ -1,0 +1,227 @@
+//! `kachelctl check`: validate the config against the llama.cpp builds and the model store.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::ExitCode;
+
+use backend::{KnownFlags, LlamaCpp, ServerLaunch, Tool};
+use config::{Config, Issue, Level};
+use serde::Serialize;
+
+use crate::Result;
+
+#[derive(Debug, Serialize)]
+struct Finding {
+    level: Level,
+    id: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    message: String,
+}
+
+#[derive(Default)]
+struct Findings(Vec<Finding>);
+
+impl Findings {
+    fn push(&mut self, model: Option<&str>, issue: Issue) {
+        self.0.push(Finding {
+            level: issue.level,
+            id: issue.id,
+            model: model.map(str::to_owned),
+            message: issue.message,
+        });
+    }
+
+    fn error(&mut self, model: Option<&str>, id: &'static str, message: impl Into<String>) {
+        self.push(model, Issue::error(id, message));
+    }
+
+    fn warning(&mut self, model: Option<&str>, id: &'static str, message: impl Into<String>) {
+        self.push(model, Issue::warning(id, message));
+    }
+}
+
+pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
+    let mut findings = Findings::default();
+    let harness = &cfg.harness;
+
+    if !cfg.registry.models.contains_key(&harness.default_model) {
+        findings.error(
+            None,
+            "harness.default-model-unknown",
+            format!("default_model `{}` is not in models.toml", harness.default_model),
+        );
+    }
+    if !harness.server.is_loopback() && harness.server.api_key_file.is_none() {
+        findings.error(
+            None,
+            "server.public-without-key",
+            format!(
+                "host {} is reachable from outside, set server.api_key_file",
+                harness.server.host
+            ),
+        );
+    }
+    if let Some(file) = &harness.server.api_key_file
+        && !file.is_file()
+    {
+        findings.error(
+            None,
+            "server.api-key-file-missing",
+            format!("{} does not exist", file.display()),
+        );
+    }
+
+    // Flags each build accepts.
+    let mut flags: BTreeMap<&str, KnownFlags> = BTreeMap::new();
+    for (name, build) in &harness.builds {
+        match LlamaCpp::new(&build.bin).known_flags(Tool::Server) {
+            Ok(known) => {
+                flags.insert(name, known);
+            }
+            Err(e) => findings.error(None, "build.unusable", format!("build `{name}`: {e}")),
+        }
+    }
+
+    // Shared layers are checked once, against the default build (or any usable one).
+    let shared = flags.get("stable").or_else(|| flags.values().next());
+    check_args(&mut findings, None, "harness.toml args", &harness.args, shared);
+    check_args(
+        &mut findings,
+        None,
+        "[defaults.args]",
+        &cfg.registry.defaults.args,
+        shared,
+    );
+    for (family, layer) in &cfg.registry.families {
+        check_args(
+            &mut findings,
+            None,
+            &format!("[families.{family}.args]"),
+            &layer.args,
+            shared,
+        );
+    }
+
+    for (id, entry) in &cfg.registry.models {
+        let model = match cfg.model(id) {
+            Ok(model) => model,
+            Err(e) => {
+                findings.error(Some(id), "model.invalid", e.to_string());
+                continue;
+            }
+        };
+        let known = flags.get(model.build.as_str());
+        // Only the entry's own args: inherited ones are reported at their parent.
+        check_args(&mut findings, Some(id), "args", &entry.args, known);
+
+        let missing: Vec<&Path> = model
+            .files
+            .iter()
+            .chain(model.mmproj.iter())
+            .map(|p| p.as_path())
+            .filter(|p| !p.is_file())
+            .collect();
+        for path in &missing {
+            findings.warning(
+                Some(id),
+                "model.file-missing",
+                format!("not downloaded: {}", path.display()),
+            );
+        }
+
+        let family = match crate::family(&model) {
+            Ok(family) => Some(family),
+            Err(e) => {
+                if missing.is_empty() {
+                    findings.warning(
+                        Some(id),
+                        "model.family-unknown",
+                        format!("family defaults not applied: {e}"),
+                    );
+                }
+                None
+            }
+        };
+        let (args, issues) = cfg.launch_args(&model, family.as_deref());
+        for issue in issues {
+            findings.push(Some(id), issue);
+        }
+
+        // Catches values that cannot be rendered (tables, nested arrays).
+        let launch = ServerLaunch {
+            model: &model.files[0],
+            mmproj: model.mmproj.as_deref(),
+            alias: id,
+            host: &harness.server.host,
+            port: harness.server.port,
+            api_key_file: None,
+        };
+        if let Err(e) = LlamaCpp::new("").render_server(&launch, &args, None, &[]) {
+            findings.error(Some(id), "args.bad-value", e.to_string());
+        }
+    }
+
+    let errors = findings.0.iter().filter(|f| f.level == Level::Error).count();
+    let warnings = findings.0.len() - errors;
+    if json {
+        let out = serde_json::json!({
+            "models": cfg.registry.models.len(),
+            "errors": errors,
+            "warnings": warnings,
+            "findings": findings.0,
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        for f in &findings.0 {
+            let level = match f.level {
+                Level::Error => "error  ",
+                Level::Warning => "warning",
+            };
+            let model = f.model.as_deref().map(|m| format!("{m}: ")).unwrap_or_default();
+            println!("{level} [{}] {model}{}", f.id, f.message);
+        }
+        println!(
+            "{} models, {} builds checked: {errors} errors, {warnings} warnings ({})",
+            cfg.registry.models.len(),
+            flags.len(),
+            cfg.dir.display()
+        );
+    }
+    Ok(if errors > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn check_args(
+    findings: &mut Findings,
+    model: Option<&str>,
+    scope: &str,
+    args: &toml::Table,
+    known: Option<&KnownFlags>,
+) {
+    for key in config::reserved_keys(args) {
+        findings.error(
+            model,
+            "args.reserved",
+            format!("{scope}: `{key}` is set by kachelctl, remove it"),
+        );
+    }
+    let Some(known) = known else { return };
+    for (key, value) in args {
+        if config::RESERVED_ARGS.contains(&key.as_str()) || known.accepts(key, value) {
+            continue;
+        }
+        let flag = match value {
+            toml::Value::Boolean(false) => format!("--no-{key}"),
+            _ => format!("--{key}"),
+        };
+        findings.error(
+            model,
+            "args.unknown-flag",
+            format!("{scope}: {flag} is not a llama-server flag in this build"),
+        );
+    }
+}

@@ -22,7 +22,7 @@ strict clippy. kachelctl needs a multi-command CLI, process supervision, HTTP, H
 | Config | `serde`, `toml` (`deny_unknown_fields`) |
 | Errors | `thiserror` 2 |
 | Logging | `tracing`, `tracing-subscriber` (env-filter) |
-| Async, processes, signals | `tokio` (process, signal, macros, rt-multi-thread), `process-wrap` (process groups, tree kill) |
+| Async, processes, signals | `tokio` (process, signal, macros, rt-multi-thread) with `process_group(0)`, `nix` (`killpg`) |
 | HTTP | `reqwest` 0.12 (rustls, no default features) |
 | Hugging Face | `hf-hub` 1.0 (async, Xet; token and dir passed explicitly), `sha2` |
 | GPU info | `nvml-wrapper` (instead of parsing nvidia-smi) |
@@ -37,3 +37,10 @@ clippy denies `unwrap_used`/`expect_used`/`panic`/`todo`, `[profile.release] str
 
 - `clap` is new compared to the owner's existing repos. It was accepted (2026-12-14).
 - `nvml-wrapper` links the NVIDIA driver library at runtime. On machines without it, `status` degrades gracefully.
+
+## Amendments
+
+- 2026-12-15: `process-wrap` was replaced by `tokio::process::Command::process_group(0)` plus `nix::killpg`: one
+  child per `serve` needs nothing more, and it saves a dependency with a moving API. `reqwest` is added with `hub`
+  (`pull`); the `/health` probe is a plain HTTP/1.1 request to the local port.
+- 2026-12-15: valid flags come from `--help`, not `--completion-bash`, which omits the `--no-*` forms.

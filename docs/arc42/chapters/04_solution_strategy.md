@@ -35,8 +35,12 @@ Surveyed 2026-12-14. Details are in the ADRs.
 | Phase | Content | Done when |
 |---|---|---|
 | 0 ✅ | Bash scripts + `CHECKLIST.md`. Qwen4 runs, tuned by hand | the model answers on :8642 |
-| 1 | Workspace; `config` crate (`models.toml`, `harness.toml`, lock, inheritance, validation); `check`, `build` (pinned, per-commit dirs), `doctor` | `kachelctl build && kachelctl check` passes on a clean checkout |
-| 2 | `pull` (sha256-verified), `inspect` (GGUF), `run`, `serve` (single + `--router`), `status`, `ask`, completions | the bash scripts are deleted |
+| 1a ✅ | Workspace; `config` crate (`models.toml`, `harness.toml`, inheritance, layering, policies); `gguf` (architecture); `list`, `check`, `serve` (single model, supervised) | `kachelctl serve` replaces `serve.sh` (2026-12-15) |
+| 1b | Lock; `build` (pinned, per-commit dirs), `doctor` | `kachelctl build && kachelctl check` passes on a clean checkout |
+| 2 | `pull` (sha256-verified), `inspect` (GGUF), `run`, `serve --router`, `status`, `ask`, completions | the bash scripts are deleted |
 | 3 | `bench` with stored history and full context, `--apply`; `quality` (KL divergence vs a reference quant, fixed prompt suite) | an llama.cpp update shows speed and quality deltas |
 | 4 | Serving features: `--cache-ram` size, context checkpoints, speculative decoding (`draft-mtp`, `ngram-*`), slot save/restore (KV to disk), `--sleep-idle-seconds`, metrics | measured gains are documented per model |
 | 5 | `service install` (user unit), `import`, `du`/`gc`, cgroup containment, client snippets, optional second engine | as needed |
+
+`serve` was moved ahead of the lock and `build` (phase 1a) so that daily use moves to kachelctl early. Until
+`build` exists, `harness.toml` points the `stable` build at the checkout built by `scripts/build-llama.sh`.

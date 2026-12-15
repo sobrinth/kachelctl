@@ -5,6 +5,7 @@
 Values are resolved from lowest to highest priority:
 
 1. llama.cpp's built-in defaults, and `general.sampling.*` from the GGUF, which llama.cpp reads itself.
+1. `[args]` in `harness.toml`: machine-wide args such as `threads`.
 2. `[defaults.args]` in `models.toml`: applies to all models (router `[*]` section).
 3. `[families.<arch>]`: per model family, e.g. recommended sampling for Qwen4. Model cards recommend per family, not
    per quant (Lemonade's pattern).
@@ -41,7 +42,7 @@ args = { reasoning = "off", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
 
 - Flags are a free-form `map<String, toml::Value>` rendered as `--key value`. `true` renders as `--key` and `false`
   as `--no-key`.
-- The set of valid flags comes from `--completion-bash` of the **pinned** build, cached per build. Unknown keys are an
+- The set of valid flags comes from `--help` of the **pinned** build (`--completion-bash` omits the `--no-*` forms). Unknown keys are an
   error in `check` and a warning on `serve`. Flags the target binary does not take (e.g. server-only flags for
   llama-cli) are dropped.
 - Value errors (bad enum, out of range) are not caught statically. `check --spawn` starts the binary with

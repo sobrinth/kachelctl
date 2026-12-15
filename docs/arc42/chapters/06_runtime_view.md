@@ -42,7 +42,7 @@ Like the above, except that step 3 renders all models into a router preset INI
 2. `cmake --fresh` with the flags from `harness.toml` (`GGML_CUDA`, `CMAKE_CUDA_ARCHITECTURES=120`, `GGML_NATIVE`, …)
    into `~/.local/share/kachelctl/builds/<name>-<commit>/`.
 3. Record the commit, flags, nvcc, gcc and driver versions in the lock. Refresh the known-flags cache from
-   `--completion-bash`.
+   `--help`.
 4. Run `check`. Flags that disappeared in the new build are reported before the next `serve`.
 
 ## `kachelctl bench qwen4 --sweep n-cpu-moe=12..28:4,ubatch=512,2048`

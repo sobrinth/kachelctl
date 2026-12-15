@@ -28,7 +28,7 @@ router reads an INI preset with one section per model, where keys are flag names
 free-form `args` map using llama.cpp long flag names. Layering: global defaults, family (GGUF architecture) defaults,
 the inheritance chain, the model, then the CLI. kachelctl renders this into argv (llama-server, llama-cli,
 llama-bench, each with only the flags it supports) or into a generated router INI. Valid flags come from
-`--completion-bash` of the pinned build. The format follows mistral.rs's "each key maps to a CLI flag" idea and
+`--help` of the pinned build. The format follows mistral.rs's "each key maps to a CLI flag" idea and
 aihub-core's capability fields.
 
 ## Consequences

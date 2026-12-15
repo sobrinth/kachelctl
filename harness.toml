@@ -1,0 +1,22 @@
+# kachelctl: settings of this machine. Model settings live in models.toml.
+# Paths may start with ~/.
+
+models_dir = "~/models"          # flat store: <models_dir>/<org>/<repo>/<path in repo>
+default_model = "qwen4"          # `kachelctl serve` without a model
+
+[server]
+host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
+port = 8642                      # ADR default port
+# api_key_file = "~/.config/kachelctl/api-keys"   # one key per line, never in this repo
+fit_target_mib = 1536            # VRAM --fit leaves free (desktop and browser grow)
+health_timeout_secs = 900        # a cold load of a 36 GB model takes minutes
+shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
+
+# Machine-wide llama.cpp args, the lowest layer (models.toml [defaults.args] overrides them).
+[args]
+threads = 16                     # physical cores of the 7950X3D (CPU-held MoE experts)
+
+# llama.cpp builds. Models pick one with `build = "..."` (default "stable").
+# Until `kachelctl build` exists: the checkout built by scripts/build-llama.sh.
+[builds.stable]
+bin = "~/.local/src/llama.cpp/build/bin"
