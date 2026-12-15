@@ -63,6 +63,28 @@ impl Client {
         response.json().await.ok()
     }
 
+    /// Non-streaming chat completion; the response JSON (with llama-server's `timings`).
+    pub async fn chat(&self, body: &serde_json::Value, timeout: Duration) -> Result<serde_json::Value> {
+        let url = format!("{}/v1/chat/completions", self.base);
+        let http = |source| Error::Http {
+            url: url.clone(),
+            source,
+        };
+        let response = self
+            .post("/v1/chat/completions")
+            .json(body)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(http)?;
+        let status = response.status();
+        if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(Error::Refused(format!("{url}: HTTP {status}: {text}")));
+        }
+        response.json().await.map_err(http)
+    }
+
     pub async fn text(&self, path: &str) -> Option<String> {
         let response = self.get(path).timeout(Duration::from_secs(5)).send().await.ok()?;
         if !response.status().is_success() {

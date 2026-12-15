@@ -164,7 +164,7 @@ fn exit_code(status: ExitStatus) -> ExitCode {
 }
 
 /// `Some(description)` if something already answers on the port.
-async fn occupied(host: &str, port: u16) -> Option<String> {
+pub async fn occupied(host: &str, port: u16) -> Option<String> {
     let connect = tokio::time::timeout(HEALTH_REQUEST_TIMEOUT, TcpStream::connect((host, port))).await;
     match connect {
         Ok(Ok(_)) if healthy(host, port).await => Some("a llama-server is already running there".into()),
@@ -174,7 +174,7 @@ async fn occupied(host: &str, port: u16) -> Option<String> {
 }
 
 /// `GET /health` answered with 200.
-async fn healthy(host: &str, port: u16) -> bool {
+pub async fn healthy(host: &str, port: u16) -> bool {
     let request = async {
         let mut stream = TcpStream::connect((host, port)).await?;
         let req = format!("GET /health HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");

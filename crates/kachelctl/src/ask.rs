@@ -104,29 +104,32 @@ fn request_body(args: &AskArgs, prompt: &str, stream: bool) -> Value {
             body[key] = value;
         }
     }
-    // Templates like Qwen4's reject thinking off together with an effort level, and the server may set a
-    // default effort (reasoning-effort). So: thinking off unsets the effort (null), and effort "off" turns
-    // thinking off.
+    if let Some(kwargs) = thinking_kwargs(args.think.as_deref().map(|t| t == "on"), args.effort.as_deref()) {
+        body["chat_template_kwargs"] = kwargs;
+    }
+    body
+}
+
+/// `chat_template_kwargs` for thinking on/off and effort. Templates like Qwen4's reject thinking off together
+/// with an effort level, and the server may set a default effort (reasoning-effort). So thinking off unsets the
+/// effort (null), and effort "off" turns thinking off.
+pub fn thinking_kwargs(think: Option<bool>, effort: Option<&str>) -> Option<Value> {
     let mut kwargs = serde_json::Map::new();
-    let think_off = args.think.as_deref() == Some("off") || args.effort.as_deref() == Some("off");
-    if think_off {
+    if think == Some(false) || effort == Some("off") {
         kwargs.insert("enable_thinking".into(), json!(false));
         kwargs.insert(
             "reasoning_effort".into(),
-            args.effort.as_ref().map_or(Value::Null, |e| json!(e)),
+            effort.map_or(Value::Null, |e| json!(e)),
         );
     } else {
-        if args.think.is_some() {
+        if think == Some(true) {
             kwargs.insert("enable_thinking".into(), json!(true));
         }
-        if let Some(effort) = &args.effort {
+        if let Some(effort) = effort {
             kwargs.insert("reasoning_effort".into(), json!(effort));
         }
     }
-    if !kwargs.is_empty() {
-        body["chat_template_kwargs"] = Value::Object(kwargs);
-    }
-    body
+    (!kwargs.is_empty()).then_some(Value::Object(kwargs))
 }
 
 /// Prints the SSE stream of a chat completion (`data: {...}` events, `data: [DONE]` at the end).

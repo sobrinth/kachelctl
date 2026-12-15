@@ -18,6 +18,8 @@ pub struct Device {
     pub arch: u32,
     pub total_mib: u64,
     pub free_mib: u64,
+    /// Enforced power limit in watts.
+    pub power_limit_w: Option<u32>,
     pub processes: Vec<GpuProcess>,
 }
 
@@ -65,6 +67,7 @@ pub fn probe() -> Result<GpuState, String> {
             arch,
             total_mib: memory.total / MIB,
             free_mib: memory.free / MIB,
+            power_limit_w: device.enforced_power_limit().ok().map(|mw| mw / 1000),
             processes,
         });
     }

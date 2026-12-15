@@ -1,4 +1,5 @@
-# Fixed prompt set for speed and quality checks (used by scripts/autotune.sh, later `kachelctl quality`).
+# Fixed prompt set for `kachelctl bench` (speed sections) and `kachelctl quality --prompts` (the prompt list).
+# Changing a speed section or long.md starts a new comparison series in bench/<model>.jsonl (prompts_sha).
 # check.regex: every pattern must match the answer (case-insensitive) -> pass/fail
 # check.json = true: the answer must be valid JSON (code fences allowed, but noted)
 # no check: saved for manual review
@@ -12,6 +13,12 @@ max_tokens = 512
 # Same, for code: MTP drafts are accepted far more often in code/JSON than in prose.
 text = "Write a complete Rust module implementing an LRU cache with get, put and remove, generic over key and value, with doc comments and unit tests."
 max_tokens = 512
+
+[long]
+# Prompt processing on ~5k tokens of fixed text, run twice: the second run checks the prompt cache.
+file = "long.md"
+suffix = "\n\nSummarize the text above in 5 bullet points."
+max_tokens = 64
 
 [[prompt]]
 id = "reasoning"
