@@ -38,6 +38,12 @@ enum Command {
     Doctor,
     /// Build llama.cpp at the locked commit, or move the pin (--update, --ref, --pr)
     Build(build::BuildArgs),
+    /// Print the bin directory of a build (for scripts: LLAMA_BIN="$(kachelctl bin)")
+    Bin {
+        /// Build name from harness.toml [builds]
+        #[arg(long, default_value = "stable")]
+        build: String,
+    },
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
     Serve(serve::ServeArgs),
 }
@@ -102,6 +108,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Check => check::check(&cfg, cli.json),
         Command::Doctor => doctor::doctor(&cfg, cli.json),
         Command::Build(args) => build::build(&cfg, args),
+        Command::Bin { build } => {
+            let bin = cfg.build_location(&build)?.bin();
+            backend::LlamaCpp::new(&bin).require(backend::Tool::Server)?;
+            println!("{}", bin.display());
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Serve(args) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()

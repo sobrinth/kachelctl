@@ -228,7 +228,7 @@ fn io(context: String) -> impl FnOnce(std::io::Error) -> Error {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolVersions {
     pub nvcc: Option<String>,
-    /// `<compiler file name> <version>`, e.g. `g++ 16.2.1`.
+    /// Host compiler version, e.g. `16.2.1`.
     pub cxx: Option<String>,
     pub cmake: Option<String>,
     pub git: Option<String>,
@@ -236,13 +236,9 @@ pub struct ToolVersions {
 
 pub fn tool_versions(cuda_home: &Path, host_compiler: Option<&Path>) -> ToolVersions {
     let cxx = host_compiler.unwrap_or(Path::new("g++"));
-    let cxx_name = cxx
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     ToolVersions {
         nvcc: stdout(&cuda_home.join("bin/nvcc"), &["--version"]).and_then(|out| parse_nvcc(&out)),
-        cxx: stdout(cxx, &["-dumpfullversion"]).map(|v| format!("{cxx_name} {}", v.trim())),
+        cxx: stdout(cxx, &["-dumpfullversion"]).map(|v| v.trim().to_owned()),
         cmake: stdout(Path::new("cmake"), &["--version"]).and_then(|out| last_word_of_first_line(&out)),
         git: stdout(Path::new("git"), &["--version"]).and_then(|out| last_word_of_first_line(&out)),
     }

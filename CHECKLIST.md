@@ -9,11 +9,10 @@
 ```
 local-llm/
 ├── CHECKLIST.md          ← this file
-├── config.sh             ← paths (~/models, llama.cpp checkout), host/port/API key
+├── config.sh             ← paths (~/models, llama.cpp from `kachelctl bin`), host/port/API key
 ├── serve.sh              ← START THE SERVER:  ./serve.sh [profile] [extra llama-server args]
 ├── profiles/*.conf       ← one file per model/mode (model path, context, split, sampling, thinking)
 └── scripts/
-    ├── build-llama.sh    ← clone/update + build llama.cpp with CUDA
     ├── download.sh       ← fetch GGUFs into ~/models/<org>/<repo>/
     ├── bench.sh          ← find the best GPU/CPU split (llama-bench sweep)
     └── ask.sh            ← one-shot prompt with timing, for A/B-testing settings
@@ -27,7 +26,12 @@ local-llm/
   ```fish
   sudo pacman -S cuda
   ```
-  It installs to `/opt/cuda`. `build-llama.sh` adds it to `PATH` and uses the gcc version that CUDA requires (`NVCC_CCBIN`), so you don't need to change your shell config.
+  It installs to `/opt/cuda`. `kachelctl build` puts it first in `PATH` and passes the host compiler from `harness.toml` (`host_compiler`, the `NVCC_CCBIN` of the cuda package), so you don't need to change your shell config.
+- [ ] Install kachelctl (Rust toolchain needed) and make it find its config from anywhere:
+  ```fish
+  cargo install --path crates/kachelctl
+  ln -s ~/Projects/local-llm ~/.config/kachelctl
+  ```
 - [ ] Already present: `git`, `cmake`, `gcc`, `jq`, `uv`. `uv` runs the Hugging Face `hf` CLI on demand, so there's nothing else to install.
 - [ ] Optional: `sudo pacman -S nvtop` to watch VRAM and GPU load while tuning.
 
@@ -35,11 +39,10 @@ local-llm/
 
 ## 2. Build llama.cpp
 
-- [ ] `scripts/build-llama.sh`
-  - Clones to `~/.local/src/llama.cpp` and builds `llama-server`, `llama-cli` and `llama-bench` with `GGML_CUDA=ON`, `CMAKE_CUDA_ARCHITECTURES=120` (the RTX 50xx architecture) and `GGML_NATIVE=ON` (Zen 4 / AVX-512, which matters for the experts that run on the CPU).
-  - Qwen4 support (`qwen4exp`) is already in master. I checked master on 2026-12-14 and checked the GGUF header of the Unsloth file.
-- [ ] Check: `~/.local/src/llama.cpp/build/bin/llama-server --list-devices` shows the 5070 Ti.
-- Updating later: run `scripts/build-llama.sh` again. To pin a version: `scripts/build-llama.sh b12345`. To try a pull request: `scripts/build-llama.sh pr/<number>`.
+- [ ] `kachelctl build`
+  - Clones to `~/.local/src/llama.cpp` if needed and builds the commit pinned in `kachel.lock` into `~/.local/share/kachelctl/builds/<name>-<commit>/bin`, with the cmake flags from `harness.toml`: `GGML_CUDA=ON`, `CMAKE_CUDA_ARCHITECTURES=120` (the RTX 50xx architecture), `GGML_NATIVE=ON` (Zen 4 / AVX-512, which matters for the experts that run on the CPU).
+- [ ] Check: `kachelctl doctor` (driver, nvcc, GPU, build commit, the build sees the 5070 Ti).
+- Updating later: `kachelctl build --update` (newest master), `--ref b12345` (a tag or commit), `--pr <number>` (a pull request). The lock records the commit; roll back with `git checkout kachel.lock && kachelctl build` (old builds are reused, not recompiled). The scripts use whatever the lock pins (`kachelctl bin`).
 
 ## 3. Download the model into ~/models
 
@@ -144,9 +147,9 @@ These are the values recommended by Unsloth/Qwen. Change one value at a time.
 
 ## 9. Troubleshooting
 
-- **`unknown model architecture: qwen4exp`**: llama.cpp is too old. Run `scripts/build-llama.sh`.
+- **`unknown model architecture: qwen4exp`**: llama.cpp is too old. Run `kachelctl build --update`.
 - **CUDA out of memory at startup**: raise `N_CPU_MOE` by 2, or lower `CTX`, or set `KV_TYPE=q8_0`.
 - **Very slow (< 5 tok/s)**: check that `nvidia-smi` shows the process. Check that the build log says `CUDA` (if not, `nvcc` was missing). Check that RAM isn't swapping.
-- **nvcc complains about the gcc version** (`unsupported GNU version`; system gcc is 16): `sudo pacman -S gcc14`, then `NVCC_CCBIN=/usr/bin/g++-14 scripts/build-llama.sh`.
+- **nvcc complains about the gcc version** (`unsupported GNU version`; system gcc is 16): `sudo pacman -S gcc14`, set `host_compiler = "/usr/bin/g++-14"` in `harness.toml`, then `kachelctl build --force`.
 - **A flag is rejected after an update**: llama.cpp renames flags from time to time. Check `llama-server --help` and adjust `serve.sh`.
 - **Reach it from other devices**: `HOST=0.0.0.0 API_KEY=something ./serve.sh`. Don't expose it without an API key.

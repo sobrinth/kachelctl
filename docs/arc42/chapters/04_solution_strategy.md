@@ -42,5 +42,6 @@ Surveyed 2026-12-14. Details are in the ADRs.
 | 4 | Serving features: `--cache-ram` size, context checkpoints, speculative decoding (`draft-mtp`, `ngram-*`), slot save/restore (KV to disk), `--sleep-idle-seconds`, metrics | measured gains are documented per model |
 | 5 | `service install` (user unit), `import`, `du`/`gc`, cgroup containment, client snippets, optional second engine | as needed |
 
-`serve` was moved ahead of the lock and `build` (phase 1a) so that daily use moves to kachelctl early. Until
-`build` exists, `harness.toml` points the `stable` build at the checkout built by `scripts/build-llama.sh`.
+`serve` was moved ahead of the lock and `build` (phase 1a) so that daily use moves to kachelctl early. Since
+phase 1b the bash scripts take their binaries from `kachelctl bin` (the pinned build); `scripts/build-llama.sh` is
+gone.

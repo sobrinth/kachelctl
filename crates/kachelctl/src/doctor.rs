@@ -73,7 +73,14 @@ pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
         ),
     }
     match &tools.cxx {
-        Some(v) => r.add(Level::Ok, "cuda.host-compiler", format!("host compiler {v}")),
+        Some(v) => r.add(
+            Level::Ok,
+            "cuda.host-compiler",
+            format!(
+                "host compiler {} {v}",
+                host.as_deref().unwrap_or(std::path::Path::new("g++")).display()
+            ),
+        ),
         None => r.add(
             Level::Error,
             "cuda.host-compiler-missing",
@@ -206,8 +213,8 @@ pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
         }
         if let (BuildLocation::Managed { .. }, Some(locked)) = (&location, cfg.lock.builds.get(name)) {
             let drift: Vec<String> = [
-                ("nvcc", &locked.toolchain.nvcc, &tools.nvcc),
-                ("host compiler", &locked.toolchain.cxx, &tools.cxx),
+                ("nvcc", &locked.nvcc, &tools.nvcc),
+                ("host compiler", &locked.cxx, &tools.cxx),
             ]
             .into_iter()
             .filter_map(|(tool, then, now)| match (then, now) {

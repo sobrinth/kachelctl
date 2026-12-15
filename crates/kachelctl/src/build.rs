@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use backend::LlamaCpp;
 use backend::build::{self as llama_build, BUILD_INFO, BuildSpec, Git};
-use config::{Config, LlamaCppSettings, LockedBuild, Toolchain};
+use config::{Config, LlamaCppSettings, LockedBuild};
 use tracing::info;
 
 use crate::{Error, Result};
@@ -84,7 +84,8 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
     let host = host_compiler(settings);
     let flags = llama_build::effective_cmake_flags(&build.cmake, host.as_deref());
     let out_dir = cfg.managed_dir(name, &commit);
-    let existing = read_build_info(&out_dir).filter(|info| info.commit == commit && info.cmake == flags);
+    let existing =
+        read_build_info(&out_dir).filter(|info| info.commit == commit && info.cmake_flags == flags);
 
     let mut entry = match existing {
         Some(info) if !args.force => {
@@ -96,13 +97,11 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
             let entry = LockedBuild {
                 commit: commit.clone(),
                 from: from.clone(),
-                cmake: flags.clone(),
-                toolchain: Toolchain {
-                    nvcc: tools.nvcc,
-                    cxx: tools.cxx,
-                    cmake: tools.cmake,
-                    driver: crate::gpu::probe().ok().map(|gpu| gpu.driver),
-                },
+                cmake_flags: flags.clone(),
+                nvcc: tools.nvcc,
+                cxx: tools.cxx,
+                cmake: tools.cmake,
+                driver: crate::gpu::probe().ok().map(|gpu| gpu.driver),
             };
             let info_text = toml::to_string_pretty(&entry).map_err(config::Error::from)?;
             let jobs = args

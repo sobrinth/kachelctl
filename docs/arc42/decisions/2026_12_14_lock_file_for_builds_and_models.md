@@ -35,7 +35,8 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 
 ## Amendments
 
-- 2026-12-15 (implemented for builds): `kachel.lock` has `version = 1` and `[builds.<name>]` with `commit`,
-  `from` (track branch, tag, `pr/N` or `checkout`), the effective `cmake` flags and `toolchain` (nvcc, host
-  compiler, cmake, driver). Model file entries come with `pull` (phase 2). Each build dir carries the same record
-  as `build-info.toml`, so an existing build can be re-adopted into the lock without compiling.
+- 2026-12-15 (implemented for builds): `kachel.lock` is a tooling file (no comments, flat entries):
+  `version = 1` and one `[builds.<name>]` table per build with `commit`, `from` (track branch, tag, `pr/N` or
+  `checkout`), `cmake_flags` (effective, incl. `CMAKE_CUDA_HOST_COMPILER`) and plain version strings `nvcc`, `cxx`,
+  `cmake`, `driver`. Model file entries come with `pull` (phase 2). Each build dir carries the same record as
+  `build-info.toml`, so an existing build is re-adopted into the lock without compiling.

@@ -13,6 +13,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 source "$HERE/config.sh"
+require_llama_bin
 PROFILE="${1:-qwen4}"
 # shellcheck source=/dev/null
 source "$HERE/profiles/$PROFILE.conf"

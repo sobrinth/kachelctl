@@ -57,7 +57,7 @@ MODEL_PATH="$(resolve "$MODEL")" || {
   echo "Download it first, e.g.:  scripts/download.sh ${DOWNLOAD_PRESET:-qwen4}"
   exit 1
 }
-[ -x "$LLAMA_BIN/llama-server" ] || { echo "llama-server missing - run scripts/build-llama.sh"; exit 1; }
+require_llama_bin
 
 # ---- build command line ---------------------------------------------------
 args=(

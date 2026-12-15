@@ -55,7 +55,7 @@ source "$HERE/profiles/$PROFILE.conf"
 for f in $MODEL; do [ -f "$f" ] && { MODEL="$f"; break; }; done
 [ -f "$MODEL" ] || { echo "model missing: $MODEL (scripts/download.sh ${DOWNLOAD_PRESET:-$PROFILE})"; exit 1; }
 for b in llama-bench llama-server; do
-  [ -x "$LLAMA_BIN/$b" ] || { echo "$b missing - run scripts/build-llama.sh"; exit 1; }
+  [ -x "$LLAMA_BIN/$b" ] || { echo "$b missing - run kachelctl build"; exit 1; }
 done
 if curl -sf -m 2 "$URL/health" >/dev/null 2>&1; then
   echo "Something is already serving on $URL - stop it first (it also holds VRAM)."; exit 1

@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use harness::{Build, Harness, LlamaCppSettings, Server};
-pub use lock::{LOCK_FILE, Lock, LockedBuild, Toolchain};
+pub use lock::{LOCK_FILE, Lock, LockedBuild};
 pub use registry::{Capabilities, Entry, Layer, Provenance, Registry, Source};
 pub use resolve::{Issue, Level, Model, RESERVED_ARGS, reserved_keys};
 
@@ -34,7 +34,10 @@ pub enum Error {
         #[source]
         source: toml::de::Error,
     },
-    #[error("no {HARNESS_FILE} + {MODELS_FILE} in {start} or any parent (use --config-dir)")]
+    #[error(
+        "no {HARNESS_FILE} + {MODELS_FILE} in {start}, its parents or ~/.config/kachelctl \
+         (use --config-dir, or symlink ~/.config/kachelctl to the repo)"
+    )]
     NotFound { start: PathBuf },
     #[error("unknown model `{id}` (known: {})", known.join(", "))]
     UnknownModel { id: String, known: Vec<String> },
@@ -114,16 +117,18 @@ impl Config {
         })
     }
 
-    /// Uses `explicit` if given, else the nearest directory from `start` upwards with both files.
+    /// Uses `explicit` if given, else the nearest directory from `start` upwards with both files,
+    /// else [`user_config_dir`] (typically a symlink to the repo, for use from anywhere).
     pub fn discover(explicit: Option<&Path>, start: &Path) -> Result<Self> {
         if let Some(dir) = explicit {
             return Config::load(dir);
         }
-        let found = start
-            .ancestors()
-            .find(|dir| dir.join(HARNESS_FILE).is_file() && dir.join(MODELS_FILE).is_file());
-        match found {
-            Some(dir) => Config::load(dir),
+        let has_config = |dir: &Path| dir.join(HARNESS_FILE).is_file() && dir.join(MODELS_FILE).is_file();
+        if let Some(dir) = start.ancestors().find(|dir| has_config(dir)) {
+            return Config::load(dir);
+        }
+        match user_config_dir().filter(|dir| has_config(dir)) {
+            Some(dir) => Config::load(&dir),
             None => Err(Error::NotFound {
                 start: start.to_owned(),
             }),
@@ -177,6 +182,15 @@ fn parse<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// `$XDG_CONFIG_HOME/kachelctl`, else `~/.config/kachelctl`.
+pub fn user_config_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("kachelctl"))
 }
 
 /// Replaces a leading `~/` with `$HOME/`.
