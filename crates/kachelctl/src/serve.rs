@@ -14,19 +14,19 @@ use crate::{Error, Result, launch};
 pub struct ServeArgs {
     /// Model id from models.toml [default: default_model from harness.toml]
     #[arg(add = crate::complete::models())]
-    model: Option<String>,
+    pub model: Option<String>,
     /// Router mode: offer all downloaded models (or harness.toml [router] models), loaded on request
     #[arg(long, conflicts_with = "model")]
-    router: bool,
+    pub router: bool,
     /// Print the command and exit
     #[arg(long)]
-    dry_run: bool,
+    pub dry_run: bool,
     /// Override an arg for this start: KEY=VALUE on top of models.toml (KEY= removes it; ctx-size too)
     #[arg(long = "set", value_name = "KEY=VALUE")]
-    sets: Vec<String>,
+    pub sets: Vec<String>,
     /// Extra llama-server args, appended as given (after `--`)
     #[arg(last = true, value_name = "LLAMA_ARGS")]
-    extra: Vec<String>,
+    pub extra: Vec<String>,
 }
 
 pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode> {

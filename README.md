@@ -15,6 +15,8 @@ kachelctl list | check | inspect <model|file.gguf>
 
 kachelctl serve [model] [--set key=value] [--dry-run] [-- llama-server args]   # one model
 kachelctl serve --router                         # all downloaded models, switched per request
+kachelctl start [model|--router] [--set k=v]     # same, in the background (systemd user unit), returns when loaded
+kachelctl stop | logs [-f]                       # stop it / its log (journald)
 kachelctl run [model] [--set key=value] [-- llama-cli args]                    # chat in the terminal
 kachelctl status                                 # server, model, speeds, MTP acceptance, VRAM
 kachelctl ask "prompt" [--think off] [--effort high] [--temp 0.5] [-m model]   # one prompt, streamed

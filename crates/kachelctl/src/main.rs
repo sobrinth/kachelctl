@@ -2,6 +2,7 @@
 
 mod apply;
 mod ask;
+mod background;
 mod bench;
 mod build;
 mod check;
@@ -63,6 +64,19 @@ enum Command {
     },
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
     Serve(serve::ServeArgs),
+    /// Like serve, but in the background (systemd user unit); returns once the model is loaded
+    Start(serve::ServeArgs),
+    /// Stop the background server
+    Stop,
+    /// Log of the background server (journald)
+    Logs {
+        /// Keep printing new lines
+        #[arg(short, long)]
+        follow: bool,
+        /// Lines to show
+        #[arg(short = 'n', long, default_value_t = 50)]
+        lines: u32,
+    },
     /// Chat with a model in the terminal (llama-cli, same config as serve)
     Run(run::RunArgs),
     /// Is the server up, what does it serve, how fast has it been, VRAM
@@ -113,9 +127,18 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn main() -> ExitCode {
+    // `kachelctl status | head`: end quietly on a closed pipe like other CLI tools, instead of panicking in
+    // println!. SAFETY: called first in main, before any thread exists; SIG_DFL installs no handler code.
+    let _ = unsafe {
+        nix::sys::signal::signal(
+            nix::sys::signal::Signal::SIGPIPE,
+            nix::sys::signal::SigHandler::SigDfl,
+        )
+    };
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .with_target(false)
         .init();
 
@@ -159,6 +182,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
+        Command::Start(args) if args.dry_run => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
+        Command::Start(args) => runtime()?.block_on(background::start(&cfg, args)),
+        Command::Stop => background::stop(),
+        Command::Logs { follow, lines } => background::logs(follow, lines),
         Command::Run(args) => run::run(&cfg, args, cli.json),
         Command::Bench(args) => runtime()?.block_on(bench::bench(&cfg, args, cli.json)),
         Command::Quality(args) => runtime()?.block_on(quality::quality(&cfg, args, cli.json)),

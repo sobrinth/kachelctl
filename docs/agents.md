@@ -6,7 +6,8 @@ use the local server. Measured on 2026-12-15, llama.cpp `fdbe49388`, Qwen4-35B-A
 ## Start
 
 ```sh
-kachelctl serve qwen4-agent      # 2 parallel requests, 128k context shared between them
+kachelctl start qwen4-agent      # background; 2 parallel requests, 128k context shared between them
+kachelctl stop                   # when done (idle sleep frees the GPU after 15 min anyway)
 ```
 
 | setting | value |

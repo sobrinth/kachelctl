@@ -42,9 +42,15 @@ list (`/etc/restic/paths`) is deliberately small: irreplaceable or hard-to-rebui
 The repo is small and the only non-rebuildable part. It should get a git remote (private GitHub repo, matching the
 other projects), or be added to `/etc/restic/paths`.
 
-## systemd (later)
+## systemd
 
-`kachelctl service install` writes a user unit, but does not enable it:
+**Background on demand (done):** `kachelctl start [model]` runs the same `kachelctl serve` as a transient user unit
+(`systemd-run --user --unit kachelctl-serve`, `Type=notify`, `KillMode=mixed`, `--collect`). It returns once the
+supervisor sends READY and prints the journal tail if the start fails; `kachelctl stop` = `systemctl --user stop`,
+`kachelctl logs [-f]` = journald. No PID files, no self-daemonizing (supervisor ADR). The unit lives as long as the
+user session.
+
+**Start at login (later):** `kachelctl service install` writes a persistent user unit, but does not enable it:
 
 ```ini
 [Service]

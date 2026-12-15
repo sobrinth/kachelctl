@@ -121,6 +121,15 @@ the next turn, a regenerated answer, an edited first message, another conversati
 records how many prompt tokens the server processed again (`timings.prompt_n`) and how many it reused
 (`cache_n`): what checkpoints, the slot and the RAM prompt cache save.
 
+## `kachelctl start qwen4-agent` / `stop`
+
+`start` refuses if the unit is already active or the port is taken, resolves the model (config errors show here,
+not in the journal), then runs `systemd-run --user --unit kachelctl-serve --property=Type=notify ... kachelctl serve
+qwen4-agent` with the config dir as working directory and `KACHEL_CONFIG_DIR`. systemd-run waits for the start job:
+the supervisor's `READY=1` after `/health` (≈7 s), or the process exiting (then `start` prints the last 25 log lines).
+`stop` sends SIGTERM to the supervisor (`KillMode=mixed`), which stops llama-server's process group as on Ctrl+C.
+`status` shows the unit and what it runs.
+
 ## `kachelctl slot save docs` / `restore docs`
 
 `serve` starts llama-server with `--slot-save-path ~/.local/state/kachelctl/slots` (harness `server.slots`).

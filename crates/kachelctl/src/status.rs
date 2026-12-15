@@ -65,6 +65,13 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
             out.insert("metrics".into(), summarize(&metrics));
         }
     }
+    let unit = crate::background::unit_state();
+    if unit != "inactive" {
+        out.insert(
+            "background".into(),
+            json!({ "unit": crate::background::UNIT, "state": unit, "runs": crate::background::unit_description() }),
+        );
+    }
     if let Ok(gpu) = crate::gpu::probe() {
         out.insert("gpu".into(), json!(gpu.devices));
     }
@@ -85,6 +92,13 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
         ""
     };
     println!("server   {} {}{sleeping}", s("url"), s("state"));
+    if let Some(bg) = o.get("background") {
+        let runs = bg["runs"].as_str().unwrap_or("?");
+        println!(
+            "         background unit: {} ({runs}); kachelctl logs | stop",
+            bg["state"].as_str().unwrap_or("?")
+        );
+    }
     if o.get("state") == Some(&json!("up")) {
         if let Some(models) = o.get("models").and_then(Value::as_array) {
             let list: Vec<String> = models
