@@ -11,7 +11,7 @@ local-llm/                      (git; backed up via remote, see chapter 7)
 ├── templates/                  optional chat-template overrides (.jinja), referenced from models.toml
 ├── crates/                     the Rust workspace (below)
 ├── docs/arc42/                 this documentation
-├── scripts/                    tuning (bash) until phase 3: models via config.sh load_model, servers via kachelctl
+├── prompts/                    fixed workloads: speed prompts, long.md (frozen), the quality prompt suite
 └── CHECKLIST.md                setup and usage walkthrough
 
 ~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (bin/, build-info.toml)
@@ -49,14 +49,14 @@ crates/
 | `doctor` | Driver/CUDA/nvcc, sm_120 in the build, `--list-devices`, binary vs lock, free VRAM; findings with stable ids | 1 |
 | `pull [model…] [--update]` | Download locked files and verify sha256; `--update` moves to the newest revision | 2 |
 | `inspect <model\|file>` | GGUF metadata, sizes, recommended sampling (from GGUF or model card) | 2 |
-| `plan <model>` | `llama-fit-params` for the model's args: the split and memory `--fit` would choose | 2 |
+| `plan <model>` | `llama-fit-params` for the model's args: the split and memory `--fit` would choose (not built: `bench --sweep` answers the practical question) | later |
 | `run <model>` | Terminal chat via llama-cli (same model entry) | 2 |
 | `serve [model] [--router]` | Start llama-server on :8642, single model by default; supervise; print the command | 2 |
 | `status` | Up/down, loaded models, `/slots`, `/metrics`, VRAM (NVML) | 2 |
-| `ask <model> "…"` | One prompt: thinking, answer, tok/s, MTP acceptance | 2 |
-| `completions <shell>` | clap_complete, including dynamic model ids | 2 |
-| `bench <model> [--sweep k=v,…] [--apply]` | llama-bench sweeps, stored to `bench/*.jsonl` with full context | 3 |
-| `quality <model>` | KL divergence against a reference quant via llama-perplexity; fixed prompt suite (tool-call JSON, thinking split) | 3 |
+| `ask "…" [-m model]` | One prompt to the running server: thinking, answer, tok/s, MTP acceptance | 2 |
+| completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |
+| `bench <model> [--sweep k=v,…] [--apply]` | Speed on a real llama-server per variant (ADR), stored to `bench/*.jsonl` with full context | 3 |
+| `quality <model>` | KL divergence against stored reference logits via llama-perplexity (control + `--set` variant, `--reference` model); prompt suite | 3 |
 | `service install` | Write `~/.config/systemd/user/kachelctl.service` (not enabled) | 5 |
 | `import <file>`, `du`, `gc` | Adopt existing GGUFs into the lock; disk usage; delete files no lock entry references | 5 |
 | later: `chat [model]` | Terminal REPL against the running server | 5 |

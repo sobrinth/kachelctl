@@ -27,8 +27,13 @@ Shell completion (model ids and builds come from the config): fish
 `COMPLETE=fish kachelctl | source` (installed here in `~/.local/share/fish/vendor_completions.d/kachelctl.fish`);
 bash/zsh likewise with `COMPLETE=bash` / `COMPLETE=zsh`.
 
-Tuning scripts (until phase 3 replaces them): `scripts/autotune.sh [model]`, `scripts/bench.sh`,
-`scripts/kv-compare.sh`. They read the model's settings from kachelctl (`config.sh: load_model`) and
-start servers with `kachelctl serve --set ...`. Results: [docs/tuning](docs/tuning).
+Measuring (history in `bench/<model>.jsonl`, with build, args and machine context; compared with the last run):
+
+```sh
+kachelctl bench [model] [--sweep key=v1,v2|a..b:step]... [--apply] [--history]   # speed on a real server
+kachelctl quality [model] [--kld|--prompts] [--set key=value] [--reference model] # KL divergence + prompt suite
+```
+
+Results and decisions: [docs/tuning](docs/tuning).
 
 Architecture: [docs/arc42](docs/arc42/README.md).

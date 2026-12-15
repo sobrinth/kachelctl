@@ -24,7 +24,7 @@
 
 ## Technical debt
 
-- The tuning scripts (`autotune.sh`, `bench.sh`, `kv-compare.sh`) stay bash until phase 3. They get model settings
-  from `kachelctl serve --dry-run --json` (`config.sh: load_model`) and map their variants to `--set`.
 - `serve --router` needs every model on one build; a model on another build is left out.
-- `bench.sh` measures with an empty context unless `DEPTH` is set.
+- `bench` measures generation with a short context; speed at depth (a filled 128k context) is not measured yet.
+- `bench --sweep` has no automatic "tightest split that survives" search (phase 0 autotune stage 5); sweep a range
+  and add the margin by hand.

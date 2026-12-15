@@ -13,7 +13,8 @@ local-llm/
 ├── models.toml           ← one entry per model/mode (source, context, split, sampling, thinking)
 ├── kachel.lock           ← pinned llama.cpp commit + toolchain, model file revisions + sha256 (tool-written)
 ├── crates/               ← kachelctl (Rust)
-└── scripts/              ← tuning until phase 3: autotune.sh, bench.sh, kv-compare.sh
+├── bench/<model>.jsonl   ← measurement history (kachelctl bench / quality), with build and machine context
+└── prompts/              ← fixed workloads: speed prompts, long.md, the quality prompt suite
 ```
 
 ---
@@ -36,7 +37,7 @@ local-llm/
   mkdir -p ~/.local/share/fish/vendor_completions.d
   echo 'COMPLETE=fish kachelctl | source' > ~/.local/share/fish/vendor_completions.d/kachelctl.fish
   ```
-- [ ] Already present: `git`, `cmake`, `gcc`, `jq` (the tuning scripts use it).
+- [ ] Already present: `git`, `cmake`, `gcc`.
 - [ ] Optional: `sudo pacman -S nvtop` to watch VRAM and GPU load while tuning.
 
 > Don't use the repo `llama-cpp` package: it is CPU-only. The AUR `llama.cpp-cuda-git` works, but building it yourself lets you pin a version and test pull requests, which matters for a model that is only days old.
@@ -82,7 +83,12 @@ local-llm/
 
 Results so far: [docs/tuning/qwen4.md](docs/tuning/qwen4.md). The values in `models.toml` come from there.
 
-**Automated:** `scripts/autotune.sh [model]` runs the steps below unattended (about 1–2 h, `--quick` about 40 min). Stop the server and close the browser first. It writes `docs/tuning/<model>/<date>/summary.md` with tables, the winners and suggested `models.toml` lines. It never changes `models.toml` itself. The manual steps below are for understanding the results or trying something specific.
+Every measurement goes to `bench/<model>.jsonl` with the llama.cpp commit, the resolved args and the machine state (driver, CUDA package, governor, X3D mode, …), and is compared with the last comparable run. `kachelctl bench <model> --history` lists them. Commit the history with the config.
+
+- `kachelctl bench [model]`: starts the model as `serve` would, measures prose and code generation (3 reps, fixed prompts), prompt speed on a ~4k-token text, prompt-cache reuse, MTP acceptance, load time and VRAM. About 1 minute per variant. Stop the server and close the browser first.
+- `kachelctl bench qwen4 --sweep n-cpu-moe=29..33 --apply`: one server per value, the model as configured first as the baseline; a variant that does not load or crashes under load is reported as failed. `--apply` writes the winner into `models.toml` (only if it is more than 3% faster; comments are kept, review the diff and commit). Several `--sweep`s form a matrix, e.g. `--sweep ubatch-size=512,2048 --sweep batch-size=2048,4096`.
+- `kachelctl quality [model]`: KL divergence against stored reference logits (`--kld`, ~1 min) and the prompt suite (`--prompts`, ~1–2 min). With `--set cache-type-k=q8_0 --set cache-type-v=q8_0` it checks a variant next to the control.
+- After `kachelctl build --update`: run `bench` and `quality` once. The control KLD then shows how much the new build changed the predictions (on the reference's own build it is the noise floor, 0).
 
 Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-moe`, `--fit` works this out at every start, keeping `fit_target_mib` (1536, `harness.toml`) free for the desktop. A pinned `n-cpu-moe` is faster when tuned, but leaves no automatic headroom.
 
@@ -92,12 +98,12 @@ Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-mo
   ```
 - [ ] Close VRAM-heavy apps (browser hardware acceleration and games count). The desktop already uses about 1.3 GB.
 - [ ] Try a setting for one start without editing anything: `kachelctl serve --set n-cpu-moe=28`, `--set n-cpu-moe=` (back to `--fit`), `--set ctx-size=65536`, `--set cache-type-k=q8_0`. Then measure with `kachelctl ask "..."` (same prompt each time) and `kachelctl status`.
-- [ ] `scripts/bench.sh [model]`: llama-bench over `--n-cpu-moe` = 8…28, i.e. how many of the 40 layers keep their experts in RAM. Runs where too much is on the GPU fail with out-of-memory errors; that's expected. In the table, **tg** is generation speed and **pp** is how fast the prompt is read. Prompt batch: `UBATCH_SWEEP="512,2048,4096" scripts/bench.sh`; threads: `THREADS_SWEEP="8,16"`.
+- [ ] The split: `kachelctl bench qwen4 --sweep n-cpu-moe=,28..34:2` (the empty value is `--fit`). Too few CPU layers fail with out-of-memory; that is expected. Prompt batch: `--sweep ubatch-size=512,2048,4096`; threads: `--sweep threads=8,16`; context: `--sweep ctx-size=131072,262144 --sweep n-cpu-moe=31..39:2`.
 - Things worth knowing (details and numbers in docs/tuning):
   - MTP (`spec-type = "draft-mtp"`): the model drafts tokens ahead with its built-in head; +9% prose, +21% code here.
   - Larger prompt batches (`ubatch-size = 2048`) send the CPU-held experts' weights to the GPU once per batch: prompt speed ×1.9.
   - `load-mode = "none"` (pinned RAM copy instead of mmap): prompt speed ×2.2.
-  - KV cache: keep f16 for Qwen4. Any quantized KV makes llama.cpp fall back from the fused sparse-attention path (`scripts/kv-compare.sh` measures it).
+  - KV cache: keep f16 for Qwen4. Any quantized KV makes llama.cpp fall back from the fused sparse-attention path (`kachelctl quality --kld --set cache-type-k=q8_0 --set cache-type-v=q8_0` measures it).
   - CPU pinning to the V-cache CCD (CPUs 0–7 + SMT 16–23): `cpu-mask = "0xFF"`, `cpu-strict = 1`, `threads = 8`. Measured: no gain over 16 threads.
 - Optional (root): `sudo nvidia-smi -pm 1` (persistence mode) makes the GPU initialise faster at startup.
 
@@ -107,7 +113,7 @@ Qwen4 comes with safety tuning. **Abliterated** models are community builds in w
 
 - [ ] `kachelctl pull qwen4-abliterated`: **huihui-ai**'s abliteration (the best-known author of abliterated models), GGUF by prithivMLmods, `Q4_K_M` as a single 36 GB file. Start with `kachelctl serve qwen4-abliterated`.
 - [ ] Alternative: `kachelctl pull qwen4-abliterated-ud`, an abliterated Unsloth UD-Q4_K_M (Qwara), also split into GGUF + n-gram table. Its MTP head is a separate file that is not loaded yet.
-- [ ] Re-check the split (`scripts/bench.sh qwen4-abliterated`), because it can differ slightly between builds.
+- [ ] Re-check the split (`kachelctl bench qwen4-abliterated --sweep n-cpu-moe=29..33`), because it can differ slightly between builds.
 - Other abliterated Qwen4 GGUFs on Hugging Face: orcarouter, satellitedown ("Heretic"), dmognie ("OBLITERATED"), Tvene88, Abiray. Search HF for `Qwen4-35B-A3B abliterated GGUF`. Before downloading, check that the repo comes from a known uploader.
 - Often you don't need an abliterated model: with the normal model, a clear system prompt that sets the role/fiction (`kachelctl ask -s "..."`, or in the web UI settings) is enough for most creative and technical requests.
 
@@ -123,7 +129,7 @@ Qwen4 comes with safety tuning. **Abliterated** models are community builds in w
    ```
    For a different model, start without `inherits` and take the sampling values from the model card (`kachelctl inspect <file.gguf>` shows what the GGUF recommends). Args shared by a whole architecture go in `[families.<arch>.args]`.
 2. `kachelctl pull qwen4-q3`, then `kachelctl check` (unknown flags, missing files, context vs. model).
-3. Find the split: `kachelctl serve qwen4-q3 --set n-cpu-moe=` (`--fit`) as the baseline, then `scripts/bench.sh qwen4-q3` or `scripts/autotune.sh qwen4-q3`; put `n-cpu-moe` into the entry's `args`.
+3. Find the split: `kachelctl bench qwen4-q3 --sweep n-cpu-moe=,20..32:4 --apply` (the empty value is `--fit`), then narrow it down around the winner. `kachelctl quality qwen4-q3 --kld --reference qwen4` shows how far the smaller quant is from the bigger one.
 4. `kachelctl serve qwen4-q3`
 
 ## 8. Tune the output (quality and style)

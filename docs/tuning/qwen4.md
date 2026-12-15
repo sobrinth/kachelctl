@@ -1,6 +1,23 @@
 # Tuning log: qwen4 (Qwen4-35B-A3B, Unsloth UD-Q4_K_XL)
 
-Newest first. Automated runs live in `qwen4/<date>/summary.md`; this file holds the conclusions.
+Newest first. This file holds the conclusions. Since 2026-12-15 every measurement is a record in
+[bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
+kv-compare) live in `qwen4/<date>/`.
+
+## 2026-12-15: kachelctl baseline on llama.cpp `fdbe49388`
+
+First runs of `kachelctl bench` / `quality` (real server, models.toml config: n-cpu-moe 31, MTP, f16 KV, 128k):
+
+- Speed: prose **65.3 / 66.0** tok/s, code **76.3 / 76.7**, prompt ~2590 tok/s, MTP acceptance 74%, load 7 s,
+  13.5 GB VRAM. Two runs a minute apart differ by ≤1% (stdev of the 3 reps ≤0.7): with `load-mode none` the noise
+  of the mmap days is gone, so differences above ~3% are real.
+- Split: `n-cpu-moe=26` runs out of VRAM at load (KV cache allocation); **32 is 8% slower on code** (70.4) and 3%
+  slower on prose than 31.
+- KLD (`quality --kld`, the kv-compare reference adopted): control 0 / PPL ×1.0046, q8_0 KV 0.0321 / 95.6% same top.
+  Identical to kv-compare.
+- Prompt suite: 4 of 4 graded prompts pass (reasoning with and without thinking, facts, JSON in a code fence).
+- Note: the AMD X3D driver is in `frequency` mode (the scheduler prefers the non-V-cache CCD). Recorded with every
+  run; `cache` mode is an untested comparison.
 
 ## 2026-12-15: KV re-check on llama.cpp `fdbe49388` (build `stable-fdbe493884ea`)
 

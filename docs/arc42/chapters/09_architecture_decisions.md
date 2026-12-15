@@ -14,3 +14,4 @@ Decisions are recorded as ADRs in [`../decisions/`](../decisions/), named `YYYY_
 | 2026-12-14 | [`serve` is a foreground supervisor, systemd-ready from the start](../decisions/2026_12_14_systemd_ready_foreground_supervisor.md) | accepted |
 | 2026-12-14 | [Thin orchestrator: no in-process bindings, no API proxy](../decisions/2026_12_14_thin_orchestrator_no_bindings_no_proxy.md) | accepted |
 | 2026-12-14 | [TOML model registry, rendered to llama.cpp arguments](../decisions/2026_12_14_toml_registry_rendered_to_llama_args.md) | accepted |
+| 2026-12-15 | [`bench` measures a real llama-server, not llama-bench](../decisions/2026_12_15_bench_on_a_real_server.md) | accepted |

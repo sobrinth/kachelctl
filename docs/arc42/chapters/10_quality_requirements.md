@@ -17,7 +17,11 @@
 
 ## Quality checks for model output
 
-- `quality <model>`: KL divergence of a quant against a reference quant (e.g. Q6_K_XL logits) with llama-perplexity,
-  stored like benchmarks. Run after quant changes, KV type changes and llama.cpp updates.
-- Fixed prompt suite at temperature 0 with a fixed seed: tool-call JSON validity, thinking/answer separation, a few
-  reference answers.
+- `quality <model> --kld`: KL divergence against stored reference logits (llama-perplexity, fixed corpus in
+  `~/models/.cache/kld`). The reference records the build that made it; a control run of the model as configured is
+  always included: 0 on the reference's build (noise floor), the build's drift on a newer one. `--set` adds a variant
+  (KV type), `--reference` compares against another model's logits (a bigger quant). Run after quant changes, KV type
+  changes and llama.cpp updates.
+- `quality <model> --prompts`: the suite in `prompts/quality.toml` on a real server with the model's own sampling
+  (as clients see it), graded by regex or JSON validity where possible, answers saved for review. Verdict flips
+  against the previous run are listed; single flips can be sampling noise.

@@ -97,8 +97,28 @@ VRAM), and per build: pinned and built, `--version` commit vs lock, CUDA arch in
 shared libraries `ldd` cannot find (CUDA toolkit upgraded), toolchain drift since the build, and whether
 `--list-devices` sees a CUDA device. Each finding has a stable id (`build.missing-libs`, `gpu.llama-running`, ...).
 
-## `kachelctl bench qwen4 --sweep n-cpu-moe=12..28:4,ubatch=512,2048`
+## `kachelctl bench qwen4 --sweep n-cpu-moe=29..33 --apply`
 
-Runs llama-bench over the matrix. Each result is appended to `bench/qwen4.jsonl` together with: build commit, full
-argv, driver/CUDA, GPU power limit, free VRAM before the run, CPU governor and x3d mode, and kernel. `--apply` writes
-the chosen value into `models.toml` (a reviewable diff, not hidden state).
+1. Resolve every variant first (the model as configured as the baseline, then each sweep value as a `--set`), so a
+   typo fails before the first measurement; variants with identical args are skipped. Refuse if another llama process
+   holds VRAM.
+2. Per variant: start llama-server in the background (own process group, log in `~/.local/state/kachelctl/bench/`),
+   wait for `/health`, send a warm-up, then the fixed workloads: prose and code generation (512 tokens, temperature 0,
+   thinking off, 3 reps), the long prompt twice (prompt speed, prompt-cache reuse). Read VRAM of the process (NVML),
+   stop the server, wait until the GPU is free.
+3. A server that exits during startup or under load is a failed variant (out of VRAM is named as such).
+4. Append each record to `bench/qwen4.jsonl` (build commit, file hashes, resolved args; kernel, driver, CUDA package,
+   power limit, free VRAM, governor/EPP, X3D mode) and print it with the delta to the last comparable record and what
+   changed since then.
+5. `--apply`: if the best variant beats the baseline by more than 3%, write its sweep values into `models.toml`
+   (toml_edit, comments kept), reload the config and check that the model now resolves to the measured args;
+   otherwise restore the file.
+
+## `kachelctl quality qwen4 [--set cache-type-k=q8_0 --set cache-type-v=q8_0]`
+
+1. KLD: find reference logits for the reference model's file sha, corpus and chunking (metadata sidecar next to the
+   logits), preferably from the current build; compute them if there are none (`--kl-divergence-base`).
+2. Run llama-perplexity `--kl-divergence` for the control and the variant, with the model's args minus server-only
+   and MTP flags; parse the summary (mean / 99% KLD, same top token, PPL ratio). About 20 s per pass here.
+3. Prompts: start a server, send the suite, grade, save the answers as markdown, list verdict flips.
+4. Append `kld` and `prompts` records to `bench/qwen4.jsonl`.

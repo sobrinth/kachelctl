@@ -38,10 +38,10 @@ Surveyed 2026-12-14. Details are in the ADRs.
 | 1a ✅ | Workspace; `config` crate (`models.toml`, `harness.toml`, inheritance, layering, policies); `gguf` (architecture); `list`, `check`, `serve` (single model, supervised) | `kachelctl serve` replaces `serve.sh` (2026-12-15) |
 | 1b ✅ | Lock (builds); `build` (pinned, per-commit dirs, own worktree), `doctor` | `kachelctl build && kachelctl check` passes on a clean checkout |
 | 2 ✅ | `pull` (sha256-verified), `inspect` (GGUF), `run`, `serve --router`, `status`, `ask`, completions, `--set` | `serve.sh`, `profiles/`, `download.sh`, `ask.sh` deleted (2026-12-15); the tuning scripts read models via kachelctl until phase 3 |
-| 3 | `bench` with stored history and full context, `--apply`; `quality` (KL divergence vs a reference quant, fixed prompt suite) | an llama.cpp update shows speed and quality deltas |
+| 3 ✅ | `bench` on a real server (ADR) with stored history and full context, `--sweep`, `--apply`; `quality` (KL divergence vs stored reference logits with a control run, prompt suite) | an llama.cpp update shows speed and quality deltas; all bash scripts removed (2026-12-15) |
 | 4 | Serving features: `--cache-ram` size, context checkpoints, speculative decoding (`draft-mtp`, `ngram-*`), slot save/restore (KV to disk), `--sleep-idle-seconds`, metrics | measured gains are documented per model |
 | 5 | `service install` (user unit), `import`, `du`/`gc`, cgroup containment, client snippets, optional second engine | as needed |
 
 `serve` was moved ahead of the lock and `build` (phase 1a) so that daily use moves to kachelctl early. Since
-phase 1b the bash scripts take their binaries from `kachelctl bin` (the pinned build); `scripts/build-llama.sh` is
-gone.
+phase 1b the bash scripts took their binaries from `kachelctl bin`; phase 2 removed the serving scripts and phase 3
+the tuning scripts, so the repository has no bash left.
