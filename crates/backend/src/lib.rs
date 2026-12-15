@@ -1,5 +1,7 @@
 //! The inference engine behind kachelctl. For now only llama.cpp, integrated through its binaries.
 
+pub mod build;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,6 +22,14 @@ pub enum Error {
     NoFlags { path: PathBuf },
     #[error("arg `{key}`: {reason}")]
     BadValue { key: String, reason: &'static str },
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{what} failed: {detail}")]
+    Failed { what: String, detail: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -99,6 +109,36 @@ impl KnownFlags {
     }
 }
 
+/// Parsed `--version` output: `version: 1.1.1-dev (build 13314, commit 1c67757a4)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Version {
+    pub build: Option<u64>,
+    /// Short commit as printed (a prefix of the full id).
+    pub commit: Option<String>,
+}
+
+impl Version {
+    pub fn parse(text: &str) -> Self {
+        let field = |name: &str| {
+            text.split([',', '(', ')'])
+                .map(str::trim)
+                .find_map(|part| part.strip_prefix(name))
+                .map(|v| v.trim().to_owned())
+        };
+        Version {
+            build: field("build ").and_then(|b| b.parse().ok()),
+            commit: field("commit "),
+        }
+    }
+
+    /// Whether this binary was built from `commit` (full id).
+    pub fn matches(&self, commit: &str) -> bool {
+        self.commit
+            .as_deref()
+            .is_some_and(|short| !short.is_empty() && commit.starts_with(short))
+    }
+}
+
 /// What kachelctl sets itself for llama-server, outside the args table.
 #[derive(Debug, Clone)]
 pub struct ServerLaunch<'a> {
@@ -155,6 +195,69 @@ impl LlamaCpp {
             return Err(Error::NoFlags { path });
         }
         Ok(flags)
+    }
+
+    /// `llama-server --version`: build number and short commit.
+    pub fn version(&self) -> Result<Version> {
+        let path = self.require(Tool::Server)?;
+        let out = Command::new(&path)
+            .arg("--version")
+            .output()
+            .map_err(|source| Error::Spawn {
+                path: path.clone(),
+                source,
+            })?;
+        // llama.cpp prints the version on stderr.
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(Version::parse(&text))
+    }
+
+    /// `llama-server --list-devices`: one line per device, e.g.
+    /// `CUDA0: NVIDIA GeForce RTX 5070 Ti (15879 MiB, 13955 MiB free)`.
+    pub fn list_devices(&self) -> Result<Vec<String>> {
+        let path = self.require(Tool::Server)?;
+        let out = Command::new(&path)
+            .arg("--list-devices")
+            .output()
+            .map_err(|source| Error::Spawn {
+                path: path.clone(),
+                source,
+            })?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(text
+            .lines()
+            .skip_while(|l| !l.starts_with("Available devices"))
+            .skip(1)
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Shared libraries of a binary that the loader cannot find (`ldd` "not found").
+    pub fn missing_libs(&self, tool: Tool) -> Result<Vec<String>> {
+        let path = self.require(tool)?;
+        let out = Command::new("ldd")
+            .arg(&path)
+            .output()
+            .map_err(|source| Error::Io {
+                context: "running ldd".into(),
+                source,
+            })?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| l.contains("not found"))
+            .filter_map(|l| l.split_whitespace().next())
+            .map(str::to_owned)
+            .collect())
     }
 
     /// Renders the llama-server command. Args unknown to `known` are dropped and reported;
@@ -308,6 +411,16 @@ mod tests {
              --no-kv-offload --fit off --override-tensor a=CPU --override-tensor b=CPU --verbose"
         );
         Ok(())
+    }
+
+    #[test]
+    fn parses_version() {
+        let v = Version::parse("version: 1.1.1-dev (build 13314, commit 1c67757a4)\nbuilt with GNU 16.2.1\n");
+        assert_eq!(v.build, Some(13314));
+        assert_eq!(v.commit.as_deref(), Some("1c67757a4"));
+        assert!(v.matches("1c67757a4997c0942977c612328d8d9118549994"));
+        assert!(!v.matches("2c67757a4997c0942977c612328d8d9118549994"));
+        assert!(!Version::default().matches("1c67"));
     }
 
     #[test]

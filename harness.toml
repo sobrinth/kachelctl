@@ -16,7 +16,21 @@ shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
 [args]
 threads = 16                     # physical cores of the 7950X3D (CPU-held MoE experts)
 
-# llama.cpp builds. Models pick one with `build = "..."` (default "stable").
-# Until `kachelctl build` exists: the checkout built by scripts/build-llama.sh.
+[llama_cpp]
+src = "~/.local/src/llama.cpp"                     # shared checkout; builds use their own worktrees
+remote = "https://github.com/ggml-org/llama.cpp"
+track = "master"                                   # what `kachelctl build --update` follows
+builds_dir = "~/.local/share/kachelctl/builds"     # <name>-<commit>/bin, one dir per commit (cheap rollback)
+cuda_home = "/opt/cuda"
+host_compiler = "/usr/bin/g++"                     # = NVCC_CCBIN of Arch's cuda package
+
+# llama.cpp builds, pinned in kachel.lock. Models pick one with `build = "..."` (default "stable").
+# `bin = "<dir>"` instead of `cmake` uses an existing build as is (unmanaged, not pinned).
 [builds.stable]
-bin = "~/.local/src/llama.cpp/build/bin"
+cmake = [
+  "-DCMAKE_BUILD_TYPE=Release",
+  "-DGGML_CUDA=ON",
+  "-DCMAKE_CUDA_ARCHITECTURES=120",   # RTX 50xx (sm_120)
+  "-DGGML_NATIVE=ON",                 # Zen 4 AVX-512 for the CPU-side experts
+  "-DBUILD_SHARED_LIBS=OFF",          # binaries need only system libs, so per-commit dirs stay usable
+]

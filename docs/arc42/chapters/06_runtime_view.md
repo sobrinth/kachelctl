@@ -36,14 +36,28 @@ Like the above, except that step 3 renders all models into a router preset INI
 3. Download the missing or mismatching files into `~/models/<org>/<repo>/…` (resumable).
 4. Verify sha256 and write or confirm the lock entries.
 
-## `kachelctl build --update`
+## `kachelctl build [--update | --ref <r> | --pr <n>] [--build <name>]`
 
-1. `git fetch`, move to `origin/master` (or `--ref`/`--pr`), and note the commit.
-2. `cmake --fresh` with the flags from `harness.toml` (`GGML_CUDA`, `CMAKE_CUDA_ARCHITECTURES=120`, `GGML_NATIVE`, …)
-   into `~/.local/share/kachelctl/builds/<name>-<commit>/`.
-3. Record the commit, flags, nvcc, gcc and driver versions in the lock. Refresh the known-flags cache from
-   `--help`.
-4. Run `check`. Flags that disappeared in the new build are reported before the next `serve`.
+1. Pick the commit: `--update` fetches and takes `origin/<llama_cpp.track>`; `--ref`/`--pr` fetch that ref or
+   pull request; otherwise the locked commit (fetched if the checkout does not know it yet). Without a lock entry
+   the shared checkout's current `HEAD` is pinned (`from = "checkout"`).
+2. If `<builds_dir>/<name>-<commit12>/build-info.toml` already records this commit with the same cmake flags,
+   nothing is compiled (rollback = `git checkout kachel.lock` + `kachelctl build`). `--force` rebuilds.
+3. Otherwise move the build's own detached worktree (`<builds_dir>/.work/<name>/src`) to the commit, configure
+   (`--fresh` only when the flags changed) and build the needed targets in the persistent cmake tree
+   (`.work/<name>/cmake`, incremental), with `<cuda_home>/bin` first in `PATH` and the host compiler added as
+   `CMAKE_CUDA_HOST_COMPILER`. The shared checkout is never moved.
+4. Copy the binaries plus `build-info.toml` into a temp dir and rename it to `<name>-<commit12>`. Builds are static
+   (`BUILD_SHARED_LIBS=OFF`), so old dirs keep working when the work tree moves on.
+5. Verify `llama-server --version` reports the commit, write the lock entry (commit, source, effective cmake flags,
+   nvcc/host compiler/cmake/driver versions) and run `check`.
+
+## `kachelctl doctor`
+
+Tools (git, cmake, nvcc, host compiler), NVIDIA driver and GPUs via NVML (free VRAM, llama processes holding
+VRAM), and per build: pinned and built, `--version` commit vs lock, CUDA arch in the cmake flags vs the GPU,
+shared libraries `ldd` cannot find (CUDA toolkit upgraded), toolchain drift since the build, and whether
+`--list-devices` sees a CUDA device. Each finding has a stable id (`build.missing-libs`, `gpu.llama-running`, ...).
 
 ## `kachelctl bench qwen4 --sweep n-cpu-moe=12..28:4,ubatch=512,2048`
 

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use backend::{KnownFlags, LlamaCpp, ServerLaunch, Tool};
-use config::{Config, Issue, Level};
+use config::{BuildLocation, Config, Issue, Level};
 use serde::Serialize;
 
 use crate::Result;
@@ -74,13 +74,51 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
 
     // Flags each build accepts.
     let mut flags: BTreeMap<&str, KnownFlags> = BTreeMap::new();
-    for (name, build) in &harness.builds {
-        match LlamaCpp::new(&build.bin).known_flags(Tool::Server) {
+    for name in harness.builds.keys() {
+        let location = match cfg.build_location(name) {
+            Ok(location) => location,
+            Err(e) => {
+                findings.error(None, "build.not-pinned", e.to_string());
+                continue;
+            }
+        };
+        match &location {
+            BuildLocation::Unmanaged { bin } => findings.warning(
+                None,
+                "build.unmanaged",
+                format!("build `{name}` is not pinned (bin = {})", bin.display()),
+            ),
+            BuildLocation::Managed { dir, .. } if !dir.is_dir() => {
+                findings.error(
+                    None,
+                    "build.not-built",
+                    format!("build `{name}` is pinned but not built: run `kachelctl build --build {name}`"),
+                );
+                continue;
+            }
+            BuildLocation::Managed { .. } => {}
+        }
+        match LlamaCpp::new(location.bin()).known_flags(Tool::Server) {
             Ok(known) => {
                 flags.insert(name, known);
             }
             Err(e) => findings.error(None, "build.unusable", format!("build `{name}`: {e}")),
         }
+    }
+    for name in cfg
+        .lock
+        .builds
+        .keys()
+        .filter(|n| !harness.builds.contains_key(*n))
+    {
+        findings.warning(
+            None,
+            "lock.stale-build",
+            format!(
+                "{} pins build `{name}`, which harness.toml does not define",
+                config::LOCK_FILE
+            ),
+        );
     }
 
     // Shared layers are checked once, against the default build (or any usable one).

@@ -1,6 +1,9 @@
 //! kachelctl: configure, start and supervise llama.cpp for this workstation.
 
+mod build;
 mod check;
+mod doctor;
+mod gpu;
 mod list;
 mod serve;
 mod supervise;
@@ -31,6 +34,10 @@ enum Command {
     List,
     /// Validate harness.toml and models.toml against the llama.cpp build
     Check,
+    /// Check the toolchain, driver, GPU and builds
+    Doctor,
+    /// Build llama.cpp at the locked commit, or move the pin (--update, --ref, --pr)
+    Build(build::BuildArgs),
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
     Serve(serve::ServeArgs),
 }
@@ -93,6 +100,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::List => list::list(&cfg, cli.json),
         Command::Check => check::check(&cfg, cli.json),
+        Command::Doctor => doctor::doctor(&cfg, cli.json),
+        Command::Build(args) => build::build(&cfg, args),
         Command::Serve(args) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()

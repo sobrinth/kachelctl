@@ -13,7 +13,8 @@ local-llm/                      (git; backed up via remote, see chapter 7)
 ├── docs/arc42/                 this documentation
 └── CHECKLIST.md, serve.sh, …   phase 0 (bash), removed in phase 2
 
-~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (rollback without rebuild)
+~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (bin/, build-info.toml)
+~/.local/share/kachelctl/builds/.work/<name>/      worktree + cmake tree per build name (incremental)
 ~/.local/src/llama.cpp/                            llama.cpp git checkout (shared)
 ~/models/<org>/<repo>/…                            model files, flat (ADR model store)
 ~/.local/state/kachelctl/                          generated router INI, logs, run state

@@ -33,6 +33,7 @@ gguf = { path = "crates/gguf" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 indexmap = { version = "2", features = ["serde"] }
+nvml-wrapper = "0.13"
 nix = { version = "0.32", features = ["signal", "process"] }
 sd-notify = "0.5"
 serde = { version = "1", features = ["derive"] }

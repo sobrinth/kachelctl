@@ -32,3 +32,10 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 - *Unverified:* that the HF tree API returns LFS sha256 for Xet-backed repos too. If not, hash after download and
   record that.
 - Old builds take disk space. `gc` removes builds and files no lock entry references.
+
+## Amendments
+
+- 2026-12-15 (implemented for builds): `kachel.lock` has `version = 1` and `[builds.<name>]` with `commit`,
+  `from` (track branch, tag, `pr/N` or `checkout`), the effective `cmake` flags and `toolchain` (nvcc, host
+  compiler, cmake, driver). Model file entries come with `pull` (phase 2). Each build dir carries the same record
+  as `build-info.toml`, so an existing build can be re-adopted into the lock without compiling.

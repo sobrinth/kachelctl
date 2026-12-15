@@ -5,13 +5,15 @@
 //! then the policies in [`Config::launch_args`] (context and GPU/CPU split).
 
 mod harness;
+mod lock;
 mod registry;
 mod resolve;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub use harness::{Build, Harness, Server};
+pub use harness::{Build, Harness, LlamaCppSettings, Server};
+pub use lock::{LOCK_FILE, Lock, LockedBuild, Toolchain};
 pub use registry::{Capabilities, Entry, Layer, Provenance, Registry, Source};
 pub use resolve::{Issue, Level, Model, RESERVED_ARGS, reserved_keys};
 
@@ -44,6 +46,18 @@ pub enum Error {
     NoFiles { model: String },
     #[error("model `{model}` uses unknown build `{build}`")]
     UnknownBuild { model: String, build: String },
+    #[error("unknown build `{0}` (not in harness.toml [builds])")]
+    NoSuchBuild(String),
+    #[error("build `{0}` is not pinned in {LOCK_FILE} yet: run `kachelctl build`")]
+    NotPinned(String),
+    #[error("{path}: {source}")]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("serializing {LOCK_FILE}: {0}")]
+    Serialize(#[from] toml::ser::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -54,6 +68,26 @@ pub struct Config {
     pub dir: PathBuf,
     pub harness: Harness,
     pub registry: Registry,
+    /// `kachel.lock` (empty if it does not exist yet).
+    pub lock: Lock,
+}
+
+/// Where the binaries of a build are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildLocation {
+    /// `bin` set in harness.toml: used as is.
+    Unmanaged { bin: PathBuf },
+    /// Built by `kachelctl build` at the locked commit.
+    Managed { dir: PathBuf, commit: String },
+}
+
+impl BuildLocation {
+    pub fn bin(&self) -> PathBuf {
+        match self {
+            BuildLocation::Unmanaged { bin } => bin.clone(),
+            BuildLocation::Managed { dir, .. } => dir.join("bin"),
+        }
+    }
 }
 
 impl Config {
@@ -64,12 +98,19 @@ impl Config {
         harness.models_dir = expand_home(&harness.models_dir);
         harness.server.api_key_file = harness.server.api_key_file.as_deref().map(expand_home);
         for build in harness.builds.values_mut() {
-            build.bin = expand_home(&build.bin);
+            build.bin = build.bin.as_deref().map(expand_home);
         }
+        let llama = &mut harness.llama_cpp;
+        llama.src = expand_home(&llama.src);
+        llama.builds_dir = expand_home(&llama.builds_dir);
+        llama.cuda_home = expand_home(&llama.cuda_home);
+        llama.host_compiler = llama.host_compiler.as_deref().map(expand_home);
+        let lock = Lock::load(&dir.join(LOCK_FILE))?;
         Ok(Config {
             dir: dir.to_owned(),
             harness,
             registry,
+            lock,
         })
     }
 
@@ -95,6 +136,35 @@ impl Config {
 
     pub fn build(&self, name: &str) -> Option<&Build> {
         self.harness.builds.get(name)
+    }
+
+    /// Directory of a managed build at a commit: `<builds_dir>/<name>-<commit[..12]>`.
+    pub fn managed_dir(&self, name: &str, commit: &str) -> PathBuf {
+        let short = commit.get(..12).unwrap_or(commit);
+        self.harness.llama_cpp.builds_dir.join(format!("{name}-{short}"))
+    }
+
+    /// Where the binaries of build `name` are: its `bin` override, or the managed dir of its locked commit.
+    pub fn build_location(&self, name: &str) -> Result<BuildLocation> {
+        let build = self
+            .build(name)
+            .ok_or_else(|| Error::NoSuchBuild(name.to_owned()))?;
+        if let Some(bin) = &build.bin {
+            return Ok(BuildLocation::Unmanaged { bin: bin.clone() });
+        }
+        let locked = self
+            .lock
+            .builds
+            .get(name)
+            .ok_or_else(|| Error::NotPinned(name.to_owned()))?;
+        Ok(BuildLocation::Managed {
+            dir: self.managed_dir(name, &locked.commit),
+            commit: locked.commit.clone(),
+        })
+    }
+
+    pub fn lock_path(&self) -> PathBuf {
+        self.dir.join(LOCK_FILE)
     }
 }
 

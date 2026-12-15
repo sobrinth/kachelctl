@@ -17,8 +17,41 @@ pub struct Harness {
     /// Machine-wide llama.cpp args (e.g. `threads`), the lowest layer below `models.toml` defaults.
     #[serde(default)]
     pub args: toml::Table,
+    /// Where llama.cpp is fetched and built.
+    #[serde(default)]
+    pub llama_cpp: LlamaCppSettings,
     /// llama.cpp builds by name. Models pick one with `build` (default `stable`).
     pub builds: BTreeMap<String, Build>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LlamaCppSettings {
+    /// Shared git checkout. Builds use their own worktrees of it, so it is never moved.
+    pub src: PathBuf,
+    /// Cloned from here if `src` does not exist.
+    pub remote: String,
+    /// Managed builds go to `<builds_dir>/<name>-<commit>/bin`, work trees to `<builds_dir>/.work/<name>`.
+    pub builds_dir: PathBuf,
+    /// CUDA toolkit (nvcc in `<cuda_home>/bin`).
+    pub cuda_home: PathBuf,
+    /// Host compiler for nvcc (`CMAKE_CUDA_HOST_COMPILER`). Unset: `$NVCC_CCBIN`, else nvcc's default.
+    pub host_compiler: Option<PathBuf>,
+    /// Branch `build --update` follows.
+    pub track: String,
+}
+
+impl Default for LlamaCppSettings {
+    fn default() -> Self {
+        LlamaCppSettings {
+            src: "~/.local/src/llama.cpp".into(),
+            remote: "https://github.com/ggml-org/llama.cpp".into(),
+            builds_dir: "~/.local/share/kachelctl/builds".into(),
+            cuda_home: "/opt/cuda".into(),
+            host_compiler: None,
+            track: "master".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +92,9 @@ impl Server {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
-    /// Directory with llama-server, llama-cli, ...
-    pub bin: PathBuf,
+    /// cmake configure flags of a managed build (recorded in the lock).
+    #[serde(default)]
+    pub cmake: Vec<String>,
+    /// Unmanaged build: use the binaries in this directory as they are (not pinned, `build` refuses).
+    pub bin: Option<PathBuf>,
 }

@@ -66,13 +66,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         }
     }
 
-    let build = cfg
-        .build(&model.build)
-        .ok_or_else(|| config::Error::UnknownBuild {
-            model: id.to_owned(),
-            build: model.build.clone(),
-        })?;
-    let backend = LlamaCpp::new(&build.bin);
+    let backend = LlamaCpp::new(cfg.build_location(&model.build)?.bin());
     let known = match backend.known_flags(Tool::Server) {
         Ok(known) => Some(known),
         Err(e) if dry_run => {

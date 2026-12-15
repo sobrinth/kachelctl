@@ -287,6 +287,7 @@ mod tests {
             dir: PathBuf::from("/cfg"),
             harness,
             registry,
+            lock: crate::Lock::default(),
         })
     }
 
