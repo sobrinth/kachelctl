@@ -6,7 +6,7 @@ use the local server. Measured on 2026-12-15, llama.cpp `fdbe49388`, Qwen4-35B-A
 ## Start
 
 ```sh
-kachelctl start qwen4-agent      # background; 2 parallel requests, 128k context shared between them
+kachelctl start qwen4-agent      # background; 2 parallel requests, 96k context shared between them
 kachelctl stop                   # when done (idle sleep frees the GPU after 15 min anyway)
 ```
 
@@ -16,17 +16,17 @@ kachelctl stop                   # when done (idle sleep frees the GPU after 15 
 | Anthropic base URL | `http://127.0.0.1:8642` (`/v1/messages`) |
 | API key | any string (a key is only checked if `server.api_key_file` is set) |
 | model name | anything works on a single-model server; use the id (`qwen4-agent`) so the router (`serve --router`) can pick the model |
-| context window | 131072 tokens, shared by both slots |
+| context window | 98304 tokens, shared by both slots (tell the client, so it compacts in time) |
 | tool calls | yes, also several in one response (`parallel_tool_calls`) |
 | reasoning | returned separately (`reasoning_content`, Anthropic `thinking` blocks); sending it back is optional |
 | reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
 
-`qwen4` (one slot) works too and is ~4% faster for a single request; with it, a second request waits for the
-first one (opencode runs title generation and subagents next to the main loop).
+`qwen4` (one slot, 128k) works too; with it, a second request waits for the first one (opencode runs title
+generation and subagents next to the main loop). Single-request speed is the same.
 
 ### opencode
 
-`~/.config/opencode/opencode.json` (not tried with opencode itself yet; the API side is tested):
+`~/.config/opencode/opencode.json` (in use with opencode 2.5.1, CachyOS package):
 
 ```json
 {
@@ -41,7 +41,7 @@ first one (opencode runs title generation and subagents next to the main loop).
           "name": "Qwen4 35B-A3B (local)",
           "tool_call": true,
           "reasoning": true,
-          "limit": { "context": 131072, "output": 32768 }
+          "limit": { "context": 98304, "output": 32768 }
         }
       }
     }
@@ -49,6 +49,23 @@ first one (opencode runs title generation and subagents next to the main loop).
   "model": "kachel/qwen4-agent"
 }
 ```
+
+`opencode run --auto "…"` runs one task non-interactively; `opencode` alone opens the TUI.
+
+## opencode, tried (2026-12-15)
+
+On a scratch clone of this repo, `kachelctl start qwen4-agent`:
+
+| task | result |
+|---|---|
+| "Where does kachelctl decide whether a bench variant may be applied with --apply?" | correct (function, both thresholds, file:line), 6 tool steps, 20 s |
+| "Add a unit test for check_name in slot.rs, run cargo test and clippy, fix failures" | done unaided in 78 s: wrote an idiomatic test (returns `Result`, no unwrap), hit a compile error, fixed it, tests and clippy green (verified) |
+
+Over both tasks the server reused 248k of 268k prompt tokens from the cache.
+
+The first attempt crashed the server: CUDA out of memory on the first request (cuBLAS workspace), because the
+desktop had grown to 2.4 GB VRAM and qwen4-agent at 128k peaked at 13.9 GB. Hence 96k (below), and
+`kachelctl start` now restarts a crashed server (at most 3 times in 10 minutes).
 
 ## What was tested
 
@@ -74,18 +91,20 @@ The tool-call checks are part of the prompt suite (`kachelctl quality --prompts`
 Extra slots need VRAM for their compute buffers; with the 128k f16 KV cache they only fit with more MoE layers on
 the CPU. Throughput is bound by the CPU-side experts, so slots share the speed rather than adding to it.
 
-| setup | 1 request (prose / code / edit tok/s, prompt) | concurrent |
-|---|---|---|
-| `qwen4`: 1 slot, n-cpu-moe 31 | 61 / 72 / 212, 2549 | second request waits |
-| `qwen4-agent`: 2 slots, n-cpu-moe 32 | 59 / 69 / 208, 2390 | 2 × 37 = 69 tok/s; two agents 28 s vs ~37 s one after the other |
-| 2 slots, n-cpu-moe 31 | out of VRAM under concurrent load | |
-| 4 slots, n-cpu-moe 35 | 54 tok/s single | 4 × 20 = 74 tok/s |
+| setup | 1 request (prose / code / edit tok/s, prompt) | concurrent | peak VRAM |
+|---|---|---|---|
+| `qwen4`: 1 slot, 128k, n-cpu-moe 31 | 61 / 72 / 212, 2549 | second request waits | 13.5 GB |
+| 2 slots, 128k, n-cpu-moe 31 | out of VRAM under concurrent load | | |
+| 2 slots, 128k, n-cpu-moe 32 | 59 / 69 / 208, 2390 | 2 × 37 tok/s | 13.9 GB: crashed once the desktop used 2.4 GB |
+| **`qwen4-agent`: 2 slots, 96k, n-cpu-moe 31** | 63 tok/s prose | 39 + 36 tok/s | 13.1 GB |
+| 4 slots, 128k, n-cpu-moe 35 | 54 tok/s single | 4 × 20 = 74 tok/s | 13.9 GB |
 
-Two slots share one 128k KV pool (`kv-unified`): one long session plus short side requests fit, two sessions that
-are both near 128k do not.
+f16 KV costs 1.3 GB per 32k tokens, about two MoE layers' worth, so a smaller context is the cheaper way to make
+room than moving experts to the CPU. Two slots share one 96k KV pool (`kv-unified`): one long session plus short
+side requests fit, two sessions both near 96k do not.
 
 ## Not tested
 
 - Thinking level for agent quality: `low` keeps steps fast (most steps think < 100 characters). Whether `high` plans
   better on real tasks needs real tasks; a harness can send `reasoning_effort: "high"` per request.
-- An actual opencode / Hermes session end to end.
+- Hermes; long interactive opencode sessions (compaction at the 96k limit).

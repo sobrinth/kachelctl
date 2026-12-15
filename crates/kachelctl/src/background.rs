@@ -87,6 +87,13 @@ pub async fn start(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
     cmd.args(["--user", "--quiet", "--collect", &format!("--unit={UNIT}")])
         .arg(format!("--description=kachelctl serve {what}"))
         .args(["--property=Type=notify", "--property=KillMode=mixed"])
+        // A crash later (e.g. CUDA out of memory when the desktop grew) restarts the server; at most 3 times in
+        // 10 minutes, so a persistent failure does not loop.
+        .args(["--property=Restart=on-failure", "--property=RestartSec=3"])
+        .args([
+            "--property=StartLimitIntervalSec=600",
+            "--property=StartLimitBurst=3",
+        ])
         .arg(format!(
             "--property=TimeoutStartSec={}",
             server.health_timeout_secs + 60
@@ -108,6 +115,11 @@ pub async fn start(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
         source,
     })?;
     if !status.success() {
+        // No restarts after a failed first start: the cause (config, VRAM) needs a fix first.
+        let _ = Command::new("systemctl").args(["--user", "stop", UNIT]).status();
+        let _ = Command::new("systemctl")
+            .args(["--user", "reset-failed", UNIT])
+            .status();
         eprintln!("--- last log lines (kachelctl logs) ---");
         let _ = journal(&["-n", "25"]);
         return Err(Error::Refused(format!("background start of {what} failed")));

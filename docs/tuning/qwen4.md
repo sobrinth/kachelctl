@@ -9,8 +9,10 @@ kv-compare) live in `qwen4/<date>/`.
 Details in [docs/agents.md](../agents.md). Tool calls (parallel, streamed, OpenAI and Anthropic API) parse
 cleanly; the prompt cache works in tool loops; speed holds to 100k tokens (~2700 tok/s prompt, 55-65 tok/s
 generation). Fixed: client effort levels `medium`/`minimal`/`max` failed every request (`effort_aliases`), `/slots`
-polling kept the server awake. New `qwen4-agent`: 2 slots, n-cpu-moe 32 (31 runs out of VRAM under concurrent
-load), single request -2..-6%, two at once 37 + 37 tok/s.
+polling kept the server awake. New `qwen4-agent`: 2 slots, 96k context, n-cpu-moe 31: same single-request speed,
+two at once 39 + 36 tok/s, peak 13.1 GB. At 128k it needed n-cpu-moe 32 (-5% code) and still crashed (CUDA OOM)
+in the first opencode run once the desktop used 2.4 GB VRAM. f16 KV = 1.3 GB per 32k tokens. opencode 2.5.1 works
+(read-only and edit+test tasks, see docs/agents.md).
 
 ## 2026-12-15: serving features (phase 4) on llama.cpp `fdbe49388`
 
