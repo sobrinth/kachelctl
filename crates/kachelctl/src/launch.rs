@@ -93,6 +93,12 @@ pub fn parse_set(set: &str) -> Result<(String, Option<Value>)> {
     if key.is_empty() {
         return Err(Error::Refused(format!("--set {set}: empty key")));
     }
+    if config::RESERVED_ARGS.contains(&key.trim()) {
+        return Err(Error::Refused(format!(
+            "--set {set}: kachelctl sets `{}` itself (harness.toml)",
+            key.trim()
+        )));
+    }
     let value = if value.is_empty() {
         None
     } else if let Ok(i) = value.parse::<i64>() {

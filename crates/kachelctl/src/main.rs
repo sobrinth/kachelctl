@@ -20,6 +20,7 @@ mod quality;
 mod run;
 mod serve;
 mod server;
+mod slot;
 mod status;
 mod supervise;
 mod verified;
@@ -72,6 +73,9 @@ enum Command {
     Bench(bench::BenchArgs),
     /// Check model output: KL divergence vs reference logits (llama-perplexity) and the prompt suite
     Quality(quality::QualityArgs),
+    /// Save / restore the server's processed context to disk (survives restarts)
+    #[command(subcommand)]
+    Slot(slot::SlotCommand),
     /// Download a model's files, verify their sha256 and pin them in kachel.lock
     Pull(pull::PullArgs),
     /// Show GGUF metadata of a model or file, next to the configured values
@@ -158,6 +162,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Run(args) => run::run(&cfg, args, cli.json),
         Command::Bench(args) => runtime()?.block_on(bench::bench(&cfg, args, cli.json)),
         Command::Quality(args) => runtime()?.block_on(quality::quality(&cfg, args, cli.json)),
+        Command::Slot(command) => runtime()?.block_on(slot::slot(&cfg, command, cli.json)),
         Command::Status => runtime()?.block_on(status::status(&cfg, cli.json)),
         Command::Ask(args) => runtime()?.block_on(ask::ask(&cfg, args, cli.json)),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),

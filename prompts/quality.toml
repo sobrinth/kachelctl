@@ -5,14 +5,41 @@
 # no check: saved for manual review
 
 [speed]
-# Fixed-length output for comparable tok/s: thinking off, temperature 0, capped length.
-text = "Explain in detail how a hash map works internally: hashing, collision handling, resizing and complexity. Use at least 600 words."
+# Fixed-length output for comparable tok/s: thinking off, temperature 0, capped length. One text per rep: a
+# repeated identical generation would feed n-gram drafters (ngram-mod keeps its pool across requests) and
+# inflate later reps.
+texts = [
+  "Explain in detail how a hash map works internally: hashing, collision handling, resizing and complexity. Use at least 600 words.",
+  "Explain in detail how a modern CPU executes instructions: pipelining, branch prediction, out-of-order execution and caches. Use at least 600 words.",
+  "Explain in detail how public-key cryptography works: key pairs, signatures, key exchange and certificate chains. Use at least 600 words.",
+]
 max_tokens = 512
 
 [speed_code]
 # Same, for code: MTP drafts are accepted far more often in code/JSON than in prose.
-text = "Write a complete Rust module implementing an LRU cache with get, put and remove, generic over key and value, with doc comments and unit tests."
+texts = [
+  "Write a complete Rust module implementing an LRU cache with get, put and remove, generic over key and value, with doc comments and unit tests.",
+  "Write a complete Python module implementing a thread-safe token-bucket rate limiter with a decorator, type hints, docstrings and pytest tests.",
+  "Write a complete TypeScript module implementing a typed event emitter with on, off, once and emit, with JSDoc comments and Jest tests.",
+]
 max_tokens = 512
+
+[speed_edit]
+# Return a file with a small change: the output mostly repeats the input, which n-gram drafting can exploit
+# (agents and code edits work like this).
+text = "Rename the struct `Reader` to `GgufReader` everywhere in this file. Return the complete file, no explanations."
+file = "edit.rs"
+max_tokens = 512
+
+[cache]
+# `bench --scenario cache`: long documents (~12k tokens each, larger than the default checkpoint spacing) in
+# the requests chat clients and agents send: next turn, regenerate, edit an earlier message, switch conversations.
+doc_a = "cache-a.md"
+doc_b = "cache-b.md"
+question = "Summarize the text above in three sentences."
+question_edited = "List the three most important decisions in the text above."
+follow_up = "Which of these points is the riskiest, and why? One sentence."
+max_tokens = 48
 
 [long]
 # Prompt processing on ~5k tokens of fixed text, run twice: the second run checks the prompt cache.

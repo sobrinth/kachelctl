@@ -42,6 +42,13 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         return serve_router(cfg, &args, json).await;
     }
     let p = launch::prepare(cfg, id, Tool::Server, args.dry_run, &args.sets)?;
+    let slots = server.slots.then(crate::slot::dir);
+    if let Some(dir) = slots.as_deref().filter(|_| !args.dry_run) {
+        std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+            context: format!("creating {}", dir.display()),
+            source,
+        })?;
+    }
     let launch = ServerLaunch {
         model: &p.model.files[0],
         mmproj: p.model.mmproj.as_deref(),
@@ -49,6 +56,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         host: &server.host,
         port: server.port,
         api_key_file: server.api_key_file.as_deref(),
+        slot_save_path: slots.as_deref(),
     };
     let rendered = p
         .backend

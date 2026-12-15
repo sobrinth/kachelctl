@@ -76,7 +76,12 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
 
 fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
     let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("?").to_owned();
-    println!("server   {} {}", s("url"), s("state"));
+    let sleeping = if o.get("sleeping") == Some(&json!(true)) {
+        " (sleeping: model unloaded after idle, the next request loads it again)"
+    } else {
+        ""
+    };
+    println!("server   {} {}{sleeping}", s("url"), s("state"));
     if o.get("state") == Some(&json!("up")) {
         if let Some(models) = o.get("models").and_then(Value::as_array) {
             let list: Vec<String> = models

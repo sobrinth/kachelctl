@@ -70,6 +70,8 @@ pub struct Server {
     pub health_timeout_secs: u64,
     /// After SIGTERM to llama-server, how long to wait before SIGKILL.
     pub shutdown_grace_secs: u64,
+    /// `serve` enables slot save/restore (`kachelctl slot`) in ~/.local/state/kachelctl/slots.
+    pub slots: bool,
 }
 
 impl Default for Server {
@@ -81,6 +83,7 @@ impl Default for Server {
             fit_target_mib: 1536,
             health_timeout_secs: 900,
             shutdown_grace_secs: 30,
+            slots: true,
         }
     }
 }

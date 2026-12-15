@@ -500,6 +500,7 @@ async fn prompt_suite(cfg: &Config, id: &str, args: &QualityArgs) -> Result<Prom
         host: crate::serve::health_host(&server.host),
         port: server.port,
         api_key_file: server.api_key_file.as_deref(),
+        slot_save_path: None,
     };
     let rendered = p.backend.render_server(&launch, &p.args, p.known.as_ref(), &[])?;
     let stamp = crate::machine::now_utc().replace(':', "");

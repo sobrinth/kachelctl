@@ -35,6 +35,10 @@ pub struct BenchArgs {
     /// The model as configured is measured first, as the baseline.
     #[arg(long = "sweep", value_name = "KEY=VALUES")]
     sweeps: Vec<String>,
+    /// What to measure: `speed` (generation and prompt tok/s) or `cache` (tokens re-processed in multi-turn,
+    /// regenerate, edit and conversation-switch requests)
+    #[arg(long, value_enum, default_value_t = Scenario::Speed)]
+    scenario: Scenario,
     /// Repetitions of each speed workload
     #[arg(long, default_value_t = 3)]
     reps: u32,
@@ -50,6 +54,35 @@ pub struct BenchArgs {
     /// Run even if another llama process holds VRAM
     #[arg(long)]
     force: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Scenario {
+    Speed,
+    Cache,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CacheRecord {
+    pub kind: String,
+    #[serde(flatten)]
+    pub run: RunInfo,
+    pub prompts_sha: String,
+    #[serde(default)]
+    pub steps: Vec<CacheStep>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CacheStep {
+    pub step: String,
+    /// Tokens of the request.
+    pub prompt_tokens: u64,
+    /// Of these, processed again (the rest came from the slot or the RAM prompt cache).
+    pub processed: u64,
+    pub prompt_ms: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +107,9 @@ pub struct Speed {
     /// Generation tok/s, code (MTP drafts are accepted more often in code).
     pub tg_code: f64,
     pub tg_code_stdev: f64,
+    /// Generation tok/s, returning an edited file (output repeats the input: n-gram drafting).
+    pub tg_edit: f64,
+    pub tg_edit_stdev: f64,
     /// Prompt processing tok/s on the long prompt.
     pub pp_long: f64,
     pub long_prompt_tokens: u64,
@@ -86,9 +122,13 @@ pub struct Speed {
 }
 
 impl Speed {
-    /// The number variants are ranked by: mean of prose and code generation.
+    /// The number variants are ranked by: mean generation speed of the workloads (older records lack `edit`).
     pub fn score(&self) -> f64 {
-        (self.tg + self.tg_code) / 2.0
+        if self.tg_edit > 0.0 {
+            (self.tg + self.tg_code + self.tg_edit) / 3.0
+        } else {
+            (self.tg + self.tg_code) / 2.0
+        }
     }
 }
 
@@ -100,6 +140,11 @@ pub async fn bench(cfg: &Config, args: BenchArgs, json_out: bool) -> Result<Exit
     cfg.model(&id)?;
     if args.history {
         return print_history(cfg, &id, json_out);
+    }
+    if args.apply && args.scenario != Scenario::Speed {
+        return Err(Error::Refused(
+            "--apply ranks by speed: use it with --scenario speed".into(),
+        ));
     }
     let prompts = Prompts::load(cfg)?;
     let variants = variants(&args.sets, &args.sweeps)?;
@@ -117,23 +162,52 @@ pub async fn bench(cfg: &Config, args: BenchArgs, json_out: bool) -> Result<Exit
         resolved.push((variant.clone(), p));
     }
     gpu_guard(args.force).await?;
+    if resolved.len() > 1 {
+        let list: Vec<String> = resolved.iter().map(|(v, _)| label(v)).collect();
+        info!("{} variants: {}", list.len(), list.join(" | "));
+    }
 
     let mut results: Vec<SpeedRecord> = Vec::new();
+    let mut cache_results: Vec<CacheRecord> = Vec::new();
     let total = resolved.len();
     for (n, (variant, p)) in resolved.iter().enumerate() {
         info!("[{}/{total}] {id} {}", n + 1, label(variant));
         let machine = crate::machine::probe(cfg);
         let run = RunInfo::new(cfg, &p.model, variant, &p.args, machine);
         let outcome = tokio::select! {
-            r = measure_variant(cfg, &id, p, &prompts, args.reps) => r,
+            r = measure_variant(cfg, &id, p, &prompts, args.reps, args.scenario) => r,
             _ = tokio::signal::ctrl_c() => return Err(Error::Refused("interrupted (the server was stopped)".into())),
         };
-        let (result, failed) = match outcome {
-            Ok(speed) => (Some(speed), None),
-            Err(Failure(reason)) => {
-                warn!("{}: {reason}", label(variant));
-                (None, Some(reason))
+        if let Err(Failure(reason)) = &outcome {
+            warn!("{}: {reason}", label(variant));
+        }
+        if args.scenario == Scenario::Cache {
+            let (steps, failed) = match outcome {
+                Ok(Measured::Cache(steps)) => (steps, None),
+                Ok(Measured::Speed(_)) => (Vec::new(), Some("wrong scenario".into())),
+                Err(Failure(reason)) => (Vec::new(), Some(reason)),
+            };
+            let record = CacheRecord {
+                kind: "cache".into(),
+                run,
+                prompts_sha: prompts.cache_sha(),
+                steps,
+                failed,
+            };
+            report_cache(cfg, &record);
+            if !args.no_save {
+                history::append(cfg, &id, &record)?;
             }
+            cache_results.push(record);
+            if n + 1 < total {
+                wait_gpu_free().await;
+            }
+            continue;
+        }
+        let (result, failed) = match outcome {
+            Ok(Measured::Speed(speed)) => (Some(speed), None),
+            Ok(Measured::Cache(_)) => (None, Some("wrong scenario".into())),
+            Err(Failure(reason)) => (None, Some(reason)),
         };
         let record = SpeedRecord {
             kind: "speed".into(),
@@ -153,6 +227,19 @@ pub async fn bench(cfg: &Config, args: BenchArgs, json_out: bool) -> Result<Exit
         }
     }
 
+    if args.scenario == Scenario::Cache {
+        if json_out {
+            println!("{}", serde_json::to_string_pretty(&cache_results)?);
+        }
+        if cache_results.len() > 1 {
+            print_cache_table(&cache_results);
+        }
+        return Ok(if cache_results.iter().any(|r| r.failed.is_none()) {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
     if json_out {
         println!("{}", serde_json::to_string_pretty(&results)?);
     }
@@ -189,13 +276,19 @@ pub async fn bench(cfg: &Config, args: BenchArgs, json_out: bool) -> Result<Exit
 
 struct Failure(String);
 
+enum Measured {
+    Speed(Speed),
+    Cache(Vec<CacheStep>),
+}
+
 async fn measure_variant(
     cfg: &Config,
     id: &str,
     p: &launch::Prepared,
     prompts: &Prompts,
     reps: u32,
-) -> std::result::Result<Speed, Failure> {
+    scenario: Scenario,
+) -> std::result::Result<Measured, Failure> {
     let fail = |e: Error| Failure(e.to_string());
     let server = &cfg.harness.server;
     let launch = ServerLaunch {
@@ -205,6 +298,7 @@ async fn measure_variant(
         host: crate::serve::health_host(&server.host),
         port: server.port,
         api_key_file: server.api_key_file.as_deref(),
+        slot_save_path: None,
     };
     let rendered = p
         .backend
@@ -224,7 +318,10 @@ async fn measure_variant(
     info!("ready after {:.0?} (log {})", load, log.display());
 
     let client = Client::new(cfg).map_err(fail)?;
-    let measured = workloads(&client, prompts, reps).await;
+    let measured = match scenario {
+        Scenario::Speed => workloads(&client, prompts, reps).await.map(Measured::Speed),
+        Scenario::Cache => cache_steps(&client, prompts).await.map(Measured::Cache),
+    };
     if measured.is_err() {
         tokio::time::sleep(Duration::from_secs(2)).await; // let a crashing server finish exiting
     }
@@ -235,11 +332,13 @@ async fn measure_variant(
             srv.log_tail(2)
         )));
     }
-    let mut speed = measured.map_err(fail)?;
-    speed.load_secs = load.as_secs_f64();
-    speed.vram_mib = srv.pid().and_then(vram_of);
+    let mut measured = measured.map_err(fail)?;
+    if let Measured::Speed(speed) = &mut measured {
+        speed.load_secs = load.as_secs_f64();
+        speed.vram_mib = srv.pid().and_then(vram_of);
+    }
     srv.stop(Duration::from_secs(server.shutdown_grace_secs)).await;
-    Ok(speed)
+    Ok(measured)
 }
 
 async fn workloads(client: &Client, prompts: &Prompts, reps: u32) -> Result<Speed> {
@@ -257,12 +356,16 @@ async fn workloads(client: &Client, prompts: &Prompts, reps: u32) -> Result<Spee
     client.chat(&request("Hi", 16), REQUEST_TIMEOUT).await?; // warm-up
     let mut speed = Speed::default();
     let (mut drafted, mut accepted) = (0u64, 0u64);
-    for (fixed, code) in [(&prompts.speed, false), (&prompts.speed_code, true)] {
+    for (n, fixed) in [&prompts.speed, &prompts.speed_code, &prompts.speed_edit]
+        .into_iter()
+        .enumerate()
+    {
         let mut values = Vec::new();
-        for _ in 0..reps {
+        for rep in 0..reps as usize {
+            let text = fixed.prompt(rep);
             let t = timings(
                 &client
-                    .chat(&request(&fixed.text, fixed.max_tokens), REQUEST_TIMEOUT)
+                    .chat(&request(&text, fixed.max_tokens), REQUEST_TIMEOUT)
                     .await?,
             );
             values.push(num(&t, "predicted_per_second"));
@@ -270,10 +373,10 @@ async fn workloads(client: &Client, prompts: &Prompts, reps: u32) -> Result<Spee
             accepted += t["draft_n_accepted"].as_u64().unwrap_or(0);
         }
         let (mean, stdev) = mean_stdev(&values);
-        if code {
-            (speed.tg_code, speed.tg_code_stdev) = (mean, stdev);
-        } else {
-            (speed.tg, speed.tg_stdev) = (mean, stdev);
+        match n {
+            0 => (speed.tg, speed.tg_stdev) = (mean, stdev),
+            1 => (speed.tg_code, speed.tg_code_stdev) = (mean, stdev),
+            _ => (speed.tg_edit, speed.tg_edit_stdev) = (mean, stdev),
         }
     }
     speed.mtp_accept = (drafted > 0).then_some(accepted as f64 / drafted as f64);
@@ -293,6 +396,97 @@ async fn workloads(client: &Client, prompts: &Prompts, reps: u32) -> Result<Spee
         first["prompt_n"].as_u64().unwrap_or(0) + first["cache_n"].as_u64().unwrap_or(0);
     speed.long_cached_tokens = second["cache_n"].as_u64().unwrap_or(0);
     Ok(speed)
+}
+
+/// The cache scenario: what a chat client or agent sends, and how much of it the server processes again.
+async fn cache_steps(client: &Client, prompts: &Prompts) -> Result<Vec<CacheStep>> {
+    let c = &prompts.cache;
+    let body = |messages: Value| {
+        let mut body = json!({ "messages": messages, "temperature": 0, "max_tokens": c.max_tokens });
+        if let Some(kwargs) = crate::ask::thinking_kwargs(Some(false), None) {
+            body["chat_template_kwargs"] = kwargs;
+        }
+        body
+    };
+    let user = |text: String| json!({ "role": "user", "content": text });
+    let first_a = user(format!("{}\n\n{}", c.text_a, c.question));
+    let mut steps = Vec::new();
+    client
+        .chat(&body(json!([user("Hi".into())])), REQUEST_TIMEOUT)
+        .await?; // warm-up, not counted
+    let answer = cache_step(client, &mut steps, "cold document", body(json!([first_a]))).await?;
+    let answer = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let turn_two = json!([first_a, { "role": "assistant", "content": answer }, user(c.follow_up.clone())]);
+    cache_step(client, &mut steps, "next turn", body(turn_two.clone())).await?;
+    cache_step(client, &mut steps, "regenerate", body(turn_two.clone())).await?;
+    let edited = json!([user(format!("{}\n\n{}", c.text_a, c.question_edited))]);
+    cache_step(client, &mut steps, "edit first message", body(edited)).await?;
+    let other = json!([user(format!("{}\n\n{}", c.text_b, c.question))]);
+    cache_step(client, &mut steps, "other conversation", body(other)).await?;
+    cache_step(client, &mut steps, "back to the first", body(turn_two)).await?;
+    Ok(steps)
+}
+
+async fn cache_step(client: &Client, steps: &mut Vec<CacheStep>, name: &str, body: Value) -> Result<Value> {
+    let response = client.chat(&body, REQUEST_TIMEOUT).await?;
+    let t = timings(&response);
+    let processed = t["prompt_n"].as_u64().unwrap_or(0);
+    steps.push(CacheStep {
+        step: name.to_owned(),
+        prompt_tokens: processed + t["cache_n"].as_u64().unwrap_or(0),
+        processed,
+        prompt_ms: num(&t, "prompt_ms"),
+    });
+    Ok(response)
+}
+
+fn report_cache(cfg: &Config, record: &CacheRecord) {
+    if let Some(reason) = &record.failed {
+        println!("{}: FAILED {reason}", label(&record.run.variant));
+        return;
+    }
+    let previous = history::read::<CacheRecord>(cfg, &record.run.model, "cache")
+        .into_iter()
+        .rev()
+        .find(|r| {
+            r.run.variant == record.run.variant && r.prompts_sha == record.prompts_sha && r.failed.is_none()
+        });
+    println!("{}:", label(&record.run.variant));
+    for s in &record.steps {
+        let before = previous
+            .as_ref()
+            .and_then(|p| p.steps.iter().find(|o| o.step == s.step))
+            .map(|o| format!("  (before: {})", o.processed))
+            .unwrap_or_default();
+        println!(
+            "  {:<20} {:>6} of {:>6} tokens processed, {:>6.0} ms{before}",
+            s.step, s.processed, s.prompt_tokens, s.prompt_ms
+        );
+    }
+}
+
+fn print_cache_table(results: &[CacheRecord]) {
+    let Some(first) = results.iter().find(|r| r.failed.is_none()) else {
+        return;
+    };
+    let mut header = format!("\n{:<36}", "tokens processed");
+    for s in &first.steps {
+        header.push_str(&format!(" {:>9}", s.step.split_whitespace().next().unwrap_or("")));
+    }
+    println!("{header}");
+    for r in results {
+        let mut line = format!("{:<36}", label(&r.run.variant));
+        if r.failed.is_some() {
+            line.push_str(" failed");
+        }
+        for s in &r.steps {
+            line.push_str(&format!(" {:>9}", s.processed));
+        }
+        println!("{line}");
+    }
 }
 
 fn timings(response: &Value) -> Value {
@@ -404,8 +598,16 @@ fn parse_sweep(sweep: &str) -> Result<(String, Vec<String>)> {
     if key.is_empty() {
         return Err(bad("empty key"));
     }
+    // `|` separates values when a value itself contains commas (`spec-type=draft-mtp|draft-mtp,ngram-mod`).
+    let separator = if spec.contains('|') { '|' } else { ',' };
+    if separator == ',' && spec.contains(',') && !spec.contains("..") && spec.chars().any(char::is_alphabetic)
+    {
+        warn!(
+            "--sweep {sweep}: values split at commas; for one value containing commas use `|` (e.g. `{key}=a,b|`)"
+        );
+    }
     let mut values = Vec::new();
-    for part in spec.split(',') {
+    for part in spec.split(separator) {
         let Some((from, rest)) = part.split_once("..") else {
             values.push(part.to_owned());
             continue;
@@ -448,12 +650,33 @@ struct Winner {
     beats_baseline: bool,
 }
 
+/// The best variant that does not make any workload slower than the baseline by more than [`REGRESSION`]:
+/// a large gain on one workload (n-gram drafting on edits) must not buy a loss on the others.
 fn pick(results: &[SpeedRecord]) -> Option<Winner> {
-    let baseline = results.first()?.result.as_ref().map(Speed::score).unwrap_or(0.0);
+    let base = results.first()?.result.as_ref();
+    let baseline = base.map(Speed::score).unwrap_or(0.0);
+    let acceptable = |s: &Speed| base.is_none_or(|b| regressions(b, s).is_empty());
     let best = results
         .iter()
-        .filter_map(|r| r.result.as_ref().map(|s| (r, s.score())))
+        .filter_map(|r| {
+            r.result
+                .as_ref()
+                .filter(|s| acceptable(s))
+                .map(|s| (r, s.score()))
+        })
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    for r in &results[1..] {
+        if let (Some(b), Some(s)) = (base, &r.result) {
+            let lost = regressions(b, s);
+            if !lost.is_empty() {
+                println!(
+                    "{}: not eligible, slower on {}",
+                    label(&r.run.variant),
+                    lost.join(", ")
+                );
+            }
+        }
+    }
     let is_baseline = std::ptr::eq(best.0, &results[0]);
     Some(Winner {
         variant: best.0.run.variant.clone(),
@@ -461,6 +684,22 @@ fn pick(results: &[SpeedRecord]) -> Option<Winner> {
         baseline,
         beats_baseline: !is_baseline && best.1 > baseline * (1.0 + TIE),
     })
+}
+
+/// A workload counts as slower beyond run-to-run noise (a few percent).
+const REGRESSION: f64 = 0.05;
+
+fn regressions(base: &Speed, s: &Speed) -> Vec<String> {
+    [
+        ("prose", base.tg, s.tg),
+        ("code", base.tg_code, s.tg_code),
+        ("edit", base.tg_edit, s.tg_edit),
+        ("prompt", base.pp_long, s.pp_long),
+    ]
+    .into_iter()
+    .filter(|(_, b, n)| *b > 0.0 && *n < b * (1.0 - REGRESSION))
+    .map(|(name, b, n)| format!("{name} {:+.0}%", (n / b - 1.0) * 100.0))
+    .collect()
 }
 
 /// One result, compared with the last comparable run (same model, variant and workload).
@@ -485,7 +724,7 @@ fn report_one(cfg: &Config, record: &SpeedRecord) {
         _ => String::new(),
     };
     println!(
-        "{}: prose {:.1} ±{:.1}{}, code {:.1} ±{:.1}{}, prompt {:.0}{} tok/s, MTP {}, load {:.0} s, VRAM {}",
+        "{}: prose {:.1} ±{:.1}{}, code {:.1} ±{:.1}{}, edit {:.1} ±{:.1}{}, prompt {:.0}{} tok/s, MTP {}, load {:.0} s, VRAM {}",
         label(&record.run.variant),
         s.tg,
         s.tg_stdev,
@@ -493,6 +732,9 @@ fn report_one(cfg: &Config, record: &SpeedRecord) {
         s.tg_code,
         s.tg_code_stdev,
         delta(s.tg_code, prev.map(|p| p.tg_code)),
+        s.tg_edit,
+        s.tg_edit_stdev,
+        delta(s.tg_edit, prev.map(|p| p.tg_edit)),
         s.pp_long,
         delta(s.pp_long, prev.map(|p| p.pp_long)),
         s.mtp_accept
@@ -523,16 +765,17 @@ fn report_one(cfg: &Config, record: &SpeedRecord) {
 
 fn print_table(results: &[SpeedRecord]) {
     println!(
-        "\n{:<36} {:>7} {:>7} {:>7} {:>5} {:>7}",
-        "variant", "prose", "code", "prompt", "MTP", "VRAM"
+        "\n{:<36} {:>7} {:>7} {:>7} {:>7} {:>5} {:>7}",
+        "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
     );
     for r in results {
         match &r.result {
             Some(s) => println!(
-                "{:<36} {:>7.1} {:>7.1} {:>7.0} {:>5} {:>7}",
+                "{:<36} {:>7.1} {:>7.1} {:>7.1} {:>7.0} {:>5} {:>7}",
                 label(&r.run.variant),
                 s.tg,
                 s.tg_code,
+                s.tg_edit,
                 s.pp_long,
                 s.mtp_accept
                     .map(|a| format!("{:.0}%", a * 100.0))
@@ -559,18 +802,19 @@ fn print_history(cfg: &Config, id: &str, json_out: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "{:<17} {:<9} {:<30} {:>6} {:>6} {:>6} {:>5} {:>6}",
-        "date", "llama.cpp", "variant", "prose", "code", "prompt", "MTP", "VRAM"
+        "{:<17} {:<9} {:<30} {:>6} {:>6} {:>6} {:>6} {:>5} {:>6}",
+        "date", "llama.cpp", "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
     );
     for r in &records {
         let date = r.run.date.get(..16).unwrap_or(&r.run.date).replace('T', " ");
         let commit = history::short(&r.run.build.commit);
         match &r.result {
             Some(s) => println!(
-                "{date:<17} {commit:<9} {:<30} {:>6.1} {:>6.1} {:>6.0} {:>5} {:>6}",
+                "{date:<17} {commit:<9} {:<30} {:>6.1} {:>6.1} {:>6.1} {:>6.0} {:>5} {:>6}",
                 label(&r.run.variant),
                 s.tg,
                 s.tg_code,
+                s.tg_edit,
                 s.pp_long,
                 s.mtp_accept
                     .map(|a| format!("{:.0}%", a * 100.0))
@@ -592,6 +836,10 @@ mod tests {
         assert_eq!(parse_sweep("n-cpu-moe=,28..32:2")?.1, ["", "28", "30", "32"]);
         assert_eq!(parse_sweep("n-cpu-moe=33..31")?.1, ["33", "32", "31"]);
         assert_eq!(parse_sweep("cache-type-k=f16,q8_0")?.1, ["f16", "q8_0"]);
+        assert_eq!(
+            parse_sweep("spec-type=draft-mtp|draft-mtp,ngram-mod|")?.1,
+            ["draft-mtp", "draft-mtp,ngram-mod", ""]
+        );
         assert!(parse_sweep("n-cpu-moe=1..3:0").is_err());
         let v = variants(&["threads=8".into()], &["a=1,2".into(), "b=x".into()])?;
         assert_eq!(

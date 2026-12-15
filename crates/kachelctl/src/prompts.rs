@@ -11,7 +11,9 @@ use crate::{Error, Result};
 pub struct Prompts {
     pub speed: Fixed,
     pub speed_code: Fixed,
+    pub speed_edit: Fixed,
     pub long: Long,
+    pub cache: Cache,
     #[serde(default, rename = "prompt")]
     pub suite: Vec<SuitePrompt>,
     #[serde(skip)]
@@ -20,8 +22,53 @@ pub struct Prompts {
 
 #[derive(Debug, Deserialize)]
 pub struct Fixed {
-    pub text: String,
+    /// One prompt, or `texts`: one per rep (cycled).
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub texts: Vec<String>,
+    /// A code file appended to the text (relative to prompts/).
+    pub file: Option<PathBuf>,
     pub max_tokens: u32,
+    #[serde(skip)]
+    pub file_text: String,
+}
+
+impl Fixed {
+    /// The prompt of repetition `rep`.
+    pub fn prompt(&self, rep: usize) -> String {
+        let text = match (&self.text, self.texts.is_empty()) {
+            (_, false) => self.texts[rep % self.texts.len()].as_str(),
+            (Some(text), true) => text.as_str(),
+            (None, true) => "",
+        };
+        if self.file.is_some() {
+            format!("{text}\n\n```rust\n{}```", self.file_text)
+        } else {
+            text.to_owned()
+        }
+    }
+
+    fn all_prompts(&self) -> String {
+        (0..self.texts.len().max(1))
+            .map(|i| self.prompt(i))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Cache {
+    pub doc_a: PathBuf,
+    pub doc_b: PathBuf,
+    pub question: String,
+    pub question_edited: String,
+    pub follow_up: String,
+    pub max_tokens: u32,
+    #[serde(skip)]
+    pub text_a: String,
+    #[serde(skip)]
+    pub text_b: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,19 +110,39 @@ impl Prompts {
         let mut prompts: Prompts =
             toml::from_str(&read(&path)?).map_err(|e| Error::Refused(format!("{}: {e}", path.display())))?;
         prompts.long_text = read(&dir.join(&prompts.long.file))?;
+        if let Some(file) = &prompts.speed_edit.file {
+            prompts.speed_edit.file_text = read(&dir.join(file))?;
+        }
+        prompts.cache.text_a = read(&dir.join(&prompts.cache.doc_a))?;
+        prompts.cache.text_b = read(&dir.join(&prompts.cache.doc_b))?;
         Ok(prompts)
     }
 
     /// Identifies the speed workload: results are only compared within the same value.
     pub fn speed_sha(&self) -> String {
         let mut text = String::new();
-        for f in [&self.speed, &self.speed_code] {
-            text.push_str(&format!("{}\n{}\n", f.text, f.max_tokens));
+        for f in [&self.speed, &self.speed_code, &self.speed_edit] {
+            text.push_str(&format!("{}\n{}\n", f.all_prompts(), f.max_tokens));
         }
         text.push_str(&format!(
             "{}{}\n{}",
             self.long_text, self.long.suffix, self.long.max_tokens
         ));
         hub::sha256_bytes(text.as_bytes())[..12].to_owned()
+    }
+
+    /// Identifies the cache scenario's texts.
+    pub fn cache_sha(&self) -> String {
+        let c = &self.cache;
+        let text = [
+            &c.text_a,
+            &c.text_b,
+            &c.question,
+            &c.question_edited,
+            &c.follow_up,
+        ]
+        .map(String::as_str)
+        .join("\n");
+        hub::sha256_bytes(format!("{text}\n{}", c.max_tokens).as_bytes())[..12].to_owned()
     }
 }

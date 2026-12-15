@@ -17,6 +17,7 @@ pub const RESERVED_ARGS: &[&str] = &[
     "api-key",
     "api-key-file",
     "mmproj",
+    "slot-save-path",
 ];
 
 const DEFAULT_BUILD: &str = "stable";

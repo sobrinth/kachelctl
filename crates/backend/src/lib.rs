@@ -150,6 +150,8 @@ pub struct ServerLaunch<'a> {
     pub host: &'a str,
     pub port: u16,
     pub api_key_file: Option<&'a Path>,
+    /// Directory for `/slots?action=save|restore` (`--slot-save-path`).
+    pub slot_save_path: Option<&'a Path>,
 }
 
 /// A rendered command line.
@@ -285,6 +287,9 @@ impl LlamaCpp {
         ]);
         if let Some(file) = launch.api_key_file {
             argv.extend(["--api-key-file".to_owned(), path_arg(file)]);
+        }
+        if let Some(dir) = launch.slot_save_path {
+            argv.extend(["--slot-save-path".to_owned(), path_arg(dir)]);
         }
         let dropped = render_args(args, known, &mut argv)?;
         argv.extend(extra.iter().cloned());
@@ -536,6 +541,7 @@ mod tests {
             host: "127.0.0.1",
             port: 8642,
             api_key_file: None,
+            slot_save_path: None,
         };
         let backend = LlamaCpp::new("/bin");
         let out = backend.render_server(&launch, &args, Some(&known), &["--verbose".to_owned()])?;

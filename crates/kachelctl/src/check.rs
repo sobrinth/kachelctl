@@ -215,6 +215,7 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
             host: &harness.server.host,
             port: harness.server.port,
             api_key_file: None,
+            slot_save_path: None,
         };
         if let Err(e) = LlamaCpp::new("").render_server(&launch, &args, None, &[]) {
             findings.error(Some(id), "args.bad-value", e.to_string());

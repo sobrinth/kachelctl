@@ -93,9 +93,12 @@ fn unreachable_table() -> ! {
     panic!("inserted table vanished")
 }
 
+/// Replaces the value in place (the key keeps its leading comment lines, the value its trailing comment).
 fn set_keeping_decor(table: &mut dyn TableLike, key: &str, mut value: toml_edit::Value) {
-    if let Some(old) = table.get(key).and_then(Item::as_value) {
+    if let Some(old) = table.get_mut(key).and_then(Item::as_value_mut) {
         *value.decor_mut() = old.decor().clone();
+        *old = value;
+        return;
     }
     table.insert(key, Item::Value(value));
 }
@@ -147,17 +150,22 @@ mod tests {
 
     #[test]
     fn edits_keep_comments() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let mut doc: DocumentMut = "[models.a.args]\nn-cpu-moe = 31   # tuned\nload-mode = \"none\"\n\n[models.b]\nargs = { x = 1 }\n"
+        let mut doc: DocumentMut = "[models.a.args]\nn-cpu-moe = 31   # tuned\n# about load-mode\nload-mode = \"none\"\n# about mtp\nspec-type = \"draft-mtp\"\n\n[models.b]\nargs = { x = 1 }\n"
             .parse()?;
         let a = doc["models"]["a"].as_table_like_mut().ok_or("a")?;
         let args = section_mut(a, "args");
         set_keeping_decor(args, "n-cpu-moe", 30.into());
+        set_keeping_decor(args, "spec-type", "draft-mtp,ngram-mod".into());
         args.remove("load-mode");
         let b = doc["models"]["b"].as_table_like_mut().ok_or("b")?;
         set_keeping_decor(section_mut(b, "args"), "y", "q8_0".into());
         set_keeping_decor(section_mut(b, "capabilities"), "context", 65536.into());
         let out = doc.to_string();
         assert!(out.contains("n-cpu-moe = 30   # tuned\n"), "{out}");
+        assert!(
+            out.contains("# about mtp\nspec-type = \"draft-mtp,ngram-mod\"\n"),
+            "{out}"
+        );
         assert!(!out.contains("load-mode"), "{out}");
         assert!(
             out.contains("args = { x = 1 , y = \"q8_0\" }") || out.contains("args = { x = 1, y = \"q8_0\" }"),
