@@ -28,13 +28,21 @@ Like the above, except that step 3 renders all models into a router preset INI
   that differ only in sampling or thinking are better used as per-request parameters
   (`chat_template_kwargs.enable_thinking`, `reasoning_effort`, `temperature`).
 
-## `kachelctl pull qwen4`
+## `kachelctl pull [model…] [--all] [--update]`
 
-1. Resolve the model's `source` (repo, include globs) and the locked revision. Without a lock entry, or with
-   `--update`: query `/api/models/<repo>/revision/main` and take its sha.
-2. List the files at that revision with their LFS sha256 and size.
-3. Download the missing or mismatching files into `~/models/<org>/<repo>/…` (resumable).
-4. Verify sha256 and write or confirm the lock entries.
+1. Collect the model's files: everything in its source repo matching `source.include`, plus `files` and `mmproj`.
+2. If all of them are locked and `--update` is not given, use the lock as is: no network at all. Otherwise resolve
+   the revision (the repo's already locked commit, or with `--update` the newest commit of `source.revision`,
+   default `main`) and list the tree at that commit (paths, sizes, LFS sha256; Xet-backed repos report it too).
+3. Per file: present with the right size and a sha256 matching the lock/remote (hashed once at ~2 GB/s, then
+   cached by size + mtime in `~/.local/state/kachelctl/verified.toml`) → keep. Missing → download via
+   `/resolve/<commit>/<path>` into `<file>.part` (resumed with a range request), verify size and sha256, rename.
+   A local file that differs from the lock is re-fetched; one that differs from the remote without a lock entry
+   is only replaced with `--update`.
+4. Write the lock entry after each file (`repo`, `revision`, `size`, `sha256`, `template_sha256`), so an
+   interrupted pull keeps its progress. `--update` reports changed files and changed chat templates.
+
+`check` and `serve` compare model files with the lock by size only (missing, unpinned, size changed).
 
 ## `kachelctl build [--update | --ref <r> | --pr <n>] [--build <name>]`
 

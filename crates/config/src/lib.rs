@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use harness::{Build, Harness, LlamaCppSettings, Server};
-pub use lock::{LOCK_FILE, Lock, LockedBuild};
+pub use lock::{LOCK_FILE, Lock, LockedBuild, LockedFile};
 pub use registry::{Capabilities, Entry, Layer, Provenance, Registry, Source};
 pub use resolve::{Issue, Level, Model, RESERVED_ARGS, reserved_keys};
 
@@ -81,6 +81,20 @@ pub struct Config {
     pub registry: Registry,
     /// `kachel.lock` (empty if it does not exist yet).
     pub lock: Lock,
+}
+
+/// A model file compared with the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    Missing,
+    /// Present, not in the lock.
+    Unpinned,
+    /// Present, size differs from the lock (replaced or damaged).
+    SizeMismatch {
+        locked: u64,
+        actual: u64,
+    },
+    Pinned,
 }
 
 /// Where the binaries of a build are.
@@ -174,6 +188,33 @@ impl Config {
             dir: self.managed_dir(name, &locked.commit),
             commit: locked.commit.clone(),
         })
+    }
+
+    /// Lock key of a model file: its path below `models_dir`.
+    pub fn lock_key(&self, path: &Path) -> Option<String> {
+        path.strip_prefix(&self.harness.models_dir)
+            .ok()
+            .map(|rel| rel.to_string_lossy().into_owned())
+    }
+
+    /// The lock entry of a model file, if it is pinned.
+    pub fn locked_file(&self, path: &Path) -> Option<&LockedFile> {
+        self.lock.files.get(&self.lock_key(path)?)
+    }
+
+    /// Model file vs lock, cheap (size only; sha256 is checked by `pull`).
+    pub fn file_state(&self, path: &Path) -> FileState {
+        let Ok(meta) = std::fs::metadata(path) else {
+            return FileState::Missing;
+        };
+        match self.locked_file(path) {
+            None => FileState::Unpinned,
+            Some(locked) if locked.size != meta.len() => FileState::SizeMismatch {
+                locked: locked.size,
+                actual: meta.len(),
+            },
+            Some(_) => FileState::Pinned,
+        }
     }
 
     pub fn lock_path(&self) -> PathBuf {

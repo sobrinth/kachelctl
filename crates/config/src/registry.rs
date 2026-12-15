@@ -51,6 +51,8 @@ pub struct Entry {
 pub struct Source {
     /// Hugging Face repo, `org/name`.
     pub hf: String,
+    /// Branch or tag `pull --update` follows (default `main`).
+    pub revision: Option<String>,
     /// Globs of the files `pull` downloads.
     #[serde(default)]
     pub include: Vec<String>,

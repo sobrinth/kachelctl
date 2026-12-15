@@ -26,6 +26,7 @@ unimplemented = "deny"
 backend = { path = "crates/backend" }
 config = { path = "crates/config" }
 gguf = { path = "crates/gguf" }
+hub = { path = "crates/hub" }
 
 #
 # External crates
@@ -34,12 +35,14 @@ gguf = { path = "crates/gguf" }
 clap = { version = "4.6", features = ["derive", "env"] }
 indexmap = { version = "2", features = ["serde"] }
 nvml-wrapper = "0.13"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "system-proxy"] }
 nix = { version = "0.32", features = ["signal", "process"] }
 sd-notify = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "process", "signal", "time", "net", "io-util"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "process", "signal", "time", "net", "io-util", "fs"] }
 toml = { version = "1.2", features = ["preserve_order"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

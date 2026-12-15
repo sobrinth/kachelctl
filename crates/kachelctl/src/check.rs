@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use backend::{KnownFlags, LlamaCpp, ServerLaunch, Tool};
-use config::{BuildLocation, Config, Issue, Level};
+use config::{BuildLocation, Config, FileState, Issue, Level};
 use serde::Serialize;
 
 use crate::Result;
@@ -160,12 +160,33 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
             .map(|p| p.as_path())
             .filter(|p| !p.is_file())
             .collect();
-        for path in &missing {
-            findings.warning(
-                Some(id),
-                "model.file-missing",
-                format!("not downloaded: {}", path.display()),
-            );
+        for path in model.files.iter().chain(model.mmproj.iter()) {
+            match cfg.file_state(path) {
+                FileState::Missing => findings.warning(
+                    Some(id),
+                    "model.file-missing",
+                    format!("not downloaded: {} (kachelctl pull {id})", path.display()),
+                ),
+                FileState::Unpinned if model.source.is_some() => findings.warning(
+                    Some(id),
+                    "lock.file-unpinned",
+                    format!(
+                        "{} is not in {} (kachelctl pull {id})",
+                        path.display(),
+                        config::LOCK_FILE
+                    ),
+                ),
+                FileState::SizeMismatch { locked, actual } => findings.error(
+                    Some(id),
+                    "lock.file-changed",
+                    format!(
+                        "{}: {actual} bytes, {} says {locked} (kachelctl pull {id} restores it)",
+                        path.display(),
+                        config::LOCK_FILE
+                    ),
+                ),
+                FileState::Unpinned | FileState::Pinned => {}
+            }
         }
 
         let family = match crate::family(&model) {

@@ -29,8 +29,7 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 ## Consequences
 
 - A model that is not on Hugging Face (an imported local GGUF) gets a lock entry with sha256 only (`import`).
-- *Unverified:* that the HF tree API returns LFS sha256 for Xet-backed repos too. If not, hash after download and
-  record that.
+- Verified 2026-12-15: the HF tree API returns the LFS sha256 (`lfs.oid`) for Xet-backed repos too.
 - Old builds take disk space. `gc` removes builds and files no lock entry references.
 
 ## Amendments
@@ -43,3 +42,6 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 - 2026-12-15: kachelctl's own commit is not in the lock while tool and config share this repo (the commit
   containing the lock already identifies it). It is embedded in the binary (`--version`, `doctor`:
   `kachelctl.stale`). If kachelctl is ever distributed separately from the config repo, add a `generator` field.
+- 2026-12-15 (implemented for model files): `[files."<org>/<repo>/<path>"]` with `repo`, `revision` (commit),
+  `size`, `sha256` and, for GGUFs with a chat template, `template_sha256`. Keyed by path below `models_dir` because
+  variants share files. All files matching `source.include` are pinned (also shards not named in `files`).

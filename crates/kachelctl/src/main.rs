@@ -5,8 +5,10 @@ mod check;
 mod doctor;
 mod gpu;
 mod list;
+mod pull;
 mod serve;
 mod supervise;
+mod verified;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -46,6 +48,8 @@ enum Command {
     },
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
     Serve(serve::ServeArgs),
+    /// Download a model's files, verify their sha256 and pin them in kachel.lock
+    Pull(pull::PullArgs),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +60,8 @@ pub enum Error {
     Backend(#[from] backend::Error),
     #[error(transparent)]
     Gguf(#[from] gguf::Error),
+    #[error(transparent)]
+    Hub(#[from] hub::Error),
     #[error("{context}: {source}")]
     Io {
         context: String,
@@ -114,17 +120,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("{}", bin.display());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Serve(args) => {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .map_err(|source| Error::Io {
-                    context: "starting the tokio runtime".into(),
-                    source,
-                })?;
-            runtime.block_on(serve::serve(&cfg, args, cli.json))
-        }
+        Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
+        Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),
     }
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|source| Error::Io {
+            context: "starting the tokio runtime".into(),
+            source,
+        })
 }
 
 /// The model's family: set in the registry, or `general.architecture` of its first file.

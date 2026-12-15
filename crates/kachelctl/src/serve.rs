@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use backend::{LlamaCpp, ServerLaunch, Tool};
-use config::{Config, Level};
+use config::{Config, FileState, Level};
 use tracing::{info, warn};
 
 use crate::supervise::{self, Supervision};
@@ -43,11 +43,18 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         Ok(())
     };
     for path in model.files.iter().chain(model.mmproj.iter()) {
-        if !path.is_file() {
-            soft(format!(
-                "model file missing: {} (not downloaded?)",
+        match cfg.file_state(path) {
+            FileState::Missing => soft(format!(
+                "model file missing: {} (kachelctl pull {id})",
                 path.display()
-            ))?;
+            ))?,
+            FileState::SizeMismatch { locked, actual } => soft(format!(
+                "{}: {actual} bytes, {} says {locked} (kachelctl pull {id} restores it)",
+                path.display(),
+                config::LOCK_FILE
+            ))?,
+            FileState::Unpinned => warn!("{} is not pinned (kachelctl pull {id})", path.display()),
+            FileState::Pinned => {}
         }
     }
     let family = match crate::family(&model) {

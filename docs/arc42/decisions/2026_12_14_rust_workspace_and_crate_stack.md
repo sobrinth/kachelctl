@@ -44,3 +44,6 @@ clippy denies `unwrap_used`/`expect_used`/`panic`/`todo`, `[profile.release] str
   child per `serve` needs nothing more, and it saves a dependency with a moving API. `reqwest` is added with `hub`
   (`pull`); the `/health` probe is a plain HTTP/1.1 request to the local port.
 - 2026-12-15: valid flags come from `--help`, not `--completion-bash`, which omits the `--no-*` forms.
+- 2026-12-15: `hf-hub` is not used. Its value is the HF cache layout, which the flat store ADR rejected; the
+  `hub` crate calls the revision/tree APIs and resolve URLs directly with `reqwest` 0.13 (rustls), resumes with
+  range requests and verifies with `sha2`. The token comes from `HF_TOKEN` or the `hf` CLI's token file.

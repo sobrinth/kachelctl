@@ -1,6 +1,6 @@
 //! `kachel.lock`: the pinned state (generated, committed). See the lock file ADR.
 //!
-//! For now it pins llama.cpp builds. Model files (revision, size, sha256) follow with `pull`.
+//! Pins llama.cpp builds (`kachelctl build`) and model files (`kachelctl pull`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,6 +20,24 @@ pub struct Lock {
     pub version: u32,
     #[serde(default)]
     pub builds: BTreeMap<String, LockedBuild>,
+    /// Model files by path below `models_dir` (`<org>/<repo>/<path in repo>`).
+    #[serde(default)]
+    pub files: BTreeMap<String, LockedFile>,
+}
+
+/// One downloaded model file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockedFile {
+    /// Hugging Face repo (`org/name`).
+    pub repo: String,
+    /// Commit of the repo the file was taken from.
+    pub revision: String,
+    pub size: u64,
+    pub sha256: String,
+    /// sha256 of the GGUF's `tokenizer.chat_template`, if it has one (shows template changes in re-uploads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_sha256: Option<String>,
 }
 
 impl Default for Lock {
@@ -27,6 +45,7 @@ impl Default for Lock {
         Lock {
             version: VERSION,
             builds: BTreeMap::new(),
+            files: BTreeMap::new(),
         }
     }
 }
