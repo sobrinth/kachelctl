@@ -33,7 +33,8 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
     );
 
     if up {
-        if let Some(props) = client.json("/props").await {
+        let props = client.json("/props").await;
+        if let Some(props) = &props {
             out.insert("model".into(), props["model_alias"].clone());
             out.insert("model_path".into(), props["model_path"].clone());
             out.insert("build".into(), props["build_info"].clone());
@@ -54,12 +55,14 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
                 .collect();
             out.insert("models".into(), json!(rows));
         }
-        if let Some(slots) = client.json("/slots").await.and_then(|s| s.as_array().cloned()) {
-            let busy = slots.iter().filter(|s| s["is_processing"] == json!(true)).count();
-            out.insert("slots".into(), json!({ "total": slots.len(), "busy": busy }));
-        }
+        // Not /slots: llama-server counts it as activity, so polling status would keep the model from sleeping.
         if let Some(metrics) = client.text("/metrics").await {
-            out.insert("metrics".into(), summarize(&parse_metrics(&metrics)));
+            let metrics = parse_metrics(&metrics);
+            if let Some(total) = props.as_ref().and_then(|p| p["total_slots"].as_u64()) {
+                let busy = metrics.get("requests_processing").copied().unwrap_or(0.0);
+                out.insert("slots".into(), json!({ "total": total, "busy": busy as u64 }));
+            }
+            out.insert("metrics".into(), summarize(&metrics));
         }
     }
     if let Ok(gpu) = crate::gpu::probe() {

@@ -57,7 +57,22 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool, sets: &[String
             None
         }
     };
-    let (args, issues) = cfg.launch_args_with(&model, family.as_deref(), &overrides);
+    let (mut args, issues) = cfg.launch_args_with(&model, family.as_deref(), &overrides);
+    if matches!(tool, Tool::Server | Tool::Cli) && !model.effort_aliases.is_empty() {
+        if args.contains_key("chat-template-file") || args.contains_key("chat-template") {
+            warn!("{id}: effort_aliases ignored, the args set their own chat template");
+        } else {
+            match aliased_template(id, &model) {
+                Ok(path) => {
+                    args.insert(
+                        "chat-template-file".into(),
+                        Value::String(path.display().to_string()),
+                    );
+                }
+                Err(e) => soft(format!("{id}: effort_aliases: {e}"))?,
+            }
+        }
+    }
     for issue in &issues {
         match issue.level {
             Level::Warning => warn!("[{}] {}", issue.id, issue.message),
@@ -80,6 +95,50 @@ pub fn prepare(cfg: &Config, id: &str, tool: Tool, dry_run: bool, sets: &[String
         backend,
         known,
     })
+}
+
+/// The GGUF's chat template with `effort_aliases` prepended, written to the state dir. Derived on every start,
+/// so a template update in the GGUF is picked up without a copy in the repo to keep in sync.
+fn aliased_template(id: &str, model: &Model) -> std::result::Result<std::path::PathBuf, String> {
+    let file = model.files.first().ok_or("no model file")?;
+    let template = gguf::Reader::open(file)
+        .and_then(|mut r| r.find("tokenizer.chat_template"))
+        .map_err(|e| format!("reading {}: {e}", file.display()))?
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .ok_or_else(|| format!("{} has no chat template", file.display()))?;
+    let path = crate::verified::state_dir()
+        .join("templates")
+        .join(format!("{id}.jinja"));
+    let content = format!("{}{template}", alias_prefix(&model.effort_aliases)?);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(content.as_str()) {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+        }
+        std::fs::write(&path, content).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
+/// Jinja that rewrites `reasoning_effort` before the template validates it.
+fn alias_prefix(aliases: &std::collections::BTreeMap<String, String>) -> std::result::Result<String, String> {
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    let mut out = String::from("{#- kachelctl effort_aliases (models.toml) -#}\n");
+    out.push_str("{%- if reasoning_effort is defined and reasoning_effort is not none -%}\n");
+    for (i, (from, to)) in aliases.iter().enumerate() {
+        if !plain(from) || !plain(to) {
+            return Err(format!("`{from}` = `{to}`: use letters, digits, - and _"));
+        }
+        let kw = if i == 0 { "if" } else { "elif" };
+        out.push_str(&format!(
+            "{{%- {kw} reasoning_effort == '{from}' -%}}{{%- set reasoning_effort = '{to}' -%}}\n"
+        ));
+    }
+    out.push_str("{%- endif -%}\n{%- endif -%}\n");
+    Ok(out)
 }
 
 /// `--set KEY=VALUE`: integers, floats and true/false are typed, anything else is a string; `KEY=` removes.
@@ -136,6 +195,26 @@ pub fn print_dry_run(p: &Prepared, rendered: &Rendered, json: bool) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effort_alias_prefix() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let aliases = [
+            ("medium".to_owned(), "low".to_owned()),
+            ("max".to_owned(), "xhigh".to_owned()),
+        ]
+        .into();
+        let prefix = alias_prefix(&aliases)?;
+        assert!(
+            prefix.contains("{%- if reasoning_effort == 'max' -%}{%- set reasoning_effort = 'xhigh' -%}")
+        );
+        assert!(
+            prefix.contains("{%- elif reasoning_effort == 'medium' -%}{%- set reasoning_effort = 'low' -%}")
+        );
+        assert_eq!(prefix.matches("endif").count(), 2);
+        let quoted = [("x' or 1".to_owned(), "low".to_owned())].into();
+        assert!(alias_prefix(&quoted).is_err());
+        Ok(())
+    }
 
     #[test]
     fn sets() -> std::result::Result<(), Box<dyn std::error::Error>> {

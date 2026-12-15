@@ -77,6 +77,7 @@ local-llm/
 - API for other tools: OpenAI-compatible at `http://127.0.0.1:8642/v1`, model name = the model id, any API key.
 - Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-fast"`, `kachelctl ask -m qwen4-fast`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
 - Terminal chat without a server: `kachelctl run qwen4-fast` (llama-cli with the same settings).
+- Agent harness (opencode, Hermes, …): `kachelctl serve qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
 - Idle sleep is on (`sleep-idle-seconds = 900` in `harness.toml [args]`): after 15 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
 - Stop: `Ctrl+C`.

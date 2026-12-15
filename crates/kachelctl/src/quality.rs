@@ -546,6 +546,10 @@ async fn prompt_suite(cfg: &Config, id: &str, args: &QualityArgs) -> Result<Prom
 
 async fn ask_one(client: &Client, prompt: &SuitePrompt, answers: &Path) -> Result<PromptResult> {
     let mut body = json!({ "messages": [{ "role": "user", "content": prompt.text }] });
+    if let Some(tools) = &prompt.tools_json {
+        body["tools"] = tools.clone();
+        body["parallel_tool_calls"] = json!(true);
+    }
     if let Some(kwargs) = crate::ask::thinking_kwargs(prompt.think, None) {
         body["chat_template_kwargs"] = kwargs;
     }
@@ -554,7 +558,29 @@ async fn ask_one(client: &Client, prompt: &SuitePrompt, answers: &Path) -> Resul
     let answer = message["content"].as_str().unwrap_or_default();
     let thinking = message["reasoning_content"].as_str().unwrap_or_default();
     let timings = &response["timings"];
-    let (verdict, note) = grade(prompt, answer);
+    let calls: Vec<(String, String)> = message["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let f = &c["function"];
+            (
+                f["name"].as_str().unwrap_or_default().to_owned(),
+                f["arguments"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    let (verdict, note) = if prompt.check.tool_calls.is_empty() {
+        grade(prompt, answer)
+    } else {
+        grade_calls(prompt, &calls)
+    };
+    let answer = &if calls.is_empty() {
+        answer.to_owned()
+    } else {
+        let list: Vec<String> = calls.iter().map(|(n, a)| format!("- `{n}` `{a}`")).collect();
+        format!("{answer}\n\nTool calls:\n{}", list.join("\n"))
+    };
     let result = PromptResult {
         id: prompt.id.clone(),
         verdict: verdict.into(),
@@ -580,6 +606,37 @@ async fn ask_one(client: &Client, prompt: &SuitePrompt, answers: &Path) -> Resul
         source,
     })?;
     Ok(result)
+}
+
+/// Tool calls: arguments must be JSON objects, and each pattern must match one call (`name {args}`).
+fn grade_calls(prompt: &SuitePrompt, calls: &[(String, String)]) -> (&'static str, String) {
+    if calls.is_empty() {
+        return ("fail", "no tool call".into());
+    }
+    let bad: Vec<&str> = calls
+        .iter()
+        .filter(|(_, args)| !serde_json::from_str::<serde_json::Value>(args).is_ok_and(|v| v.is_object()))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !bad.is_empty() {
+        return ("fail", format!("invalid arguments: {}", bad.join(", ")));
+    }
+    let lines: Vec<String> = calls.iter().map(|(n, a)| format!("{n} {a}")).collect();
+    let missing: Vec<&str> = prompt
+        .check
+        .tool_calls
+        .iter()
+        .filter(|rx| !lines.iter().any(|l| regex_matches(rx, l)))
+        .map(String::as_str)
+        .collect();
+    if missing.is_empty() {
+        ("pass", format!("{} calls", calls.len()))
+    } else {
+        (
+            "fail",
+            format!("missing: {} (got {})", missing.join(", "), lines.join("; ")),
+        )
+    }
 }
 
 fn grade(prompt: &SuitePrompt, answer: &str) -> (&'static str, String) {
@@ -671,6 +728,7 @@ fn report_prompts(cfg: &Config, record: &PromptsRecord) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prompts::Check;
 
     #[test]
     fn parses_kld_summary() {
@@ -692,6 +750,34 @@ mod tests {
             })
         );
         assert_eq!(parse_kld("no summary"), None);
+    }
+
+    #[test]
+    fn tool_call_grading() {
+        let prompt = SuitePrompt {
+            id: "t".into(),
+            think: None,
+            text: String::new(),
+            tools: None,
+            check: Check {
+                tool_calls: vec![r"^read .*a\.rs".into(), r"^read .*b\.rs".into()],
+                ..Check::default()
+            },
+            tools_json: None,
+        };
+        let call = |n: &str, a: &str| (n.to_owned(), a.to_owned());
+        let ok = [
+            call("read", r#"{"path":"a.rs"}"#),
+            call("read", r#"{"path":"b.rs"}"#),
+        ];
+        assert_eq!(grade_calls(&prompt, &ok).0, "pass");
+        assert_eq!(grade_calls(&prompt, &ok[..1]).0, "fail");
+        assert_eq!(grade_calls(&prompt, &[]).0, "fail");
+        let broken = [
+            call("read", r#"{"path":"a.rs""#),
+            call("read", r#"{"path":"b.rs"}"#),
+        ];
+        assert!(grade_calls(&prompt, &broken).1.contains("invalid arguments"));
     }
 
     #[test]

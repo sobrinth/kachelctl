@@ -1,0 +1,90 @@
+# Using the local model from an agent harness
+
+opencode, Hermes, Crush, aider or anything else that speaks the OpenAI chat API (or the Anthropic messages API) can
+use the local server. Measured on 2026-12-15, llama.cpp `fdbe49388`, Qwen4-35B-A3B UD-Q4_K_XL.
+
+## Start
+
+```sh
+kachelctl serve qwen4-agent      # 2 parallel requests, 128k context shared between them
+```
+
+| setting | value |
+|---|---|
+| OpenAI base URL | `http://127.0.0.1:8642/v1` |
+| Anthropic base URL | `http://127.0.0.1:8642` (`/v1/messages`) |
+| API key | any string (a key is only checked if `server.api_key_file` is set) |
+| model name | anything works on a single-model server; use the id (`qwen4-agent`) so the router (`serve --router`) can pick the model |
+| context window | 131072 tokens, shared by both slots |
+| tool calls | yes, also several in one response (`parallel_tool_calls`) |
+| reasoning | returned separately (`reasoning_content`, Anthropic `thinking` blocks); sending it back is optional |
+| reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
+
+`qwen4` (one slot) works too and is ~4% faster for a single request; with it, a second request waits for the
+first one (opencode runs title generation and subagents next to the main loop).
+
+### opencode
+
+`~/.config/opencode/opencode.json` (not tried with opencode itself yet; the API side is tested):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "kachel": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "kachelctl (local)",
+      "options": { "baseURL": "http://127.0.0.1:8642/v1" },
+      "models": {
+        "qwen4-agent": {
+          "name": "Qwen4 35B-A3B (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 131072, "output": 32768 }
+        }
+      }
+    }
+  },
+  "model": "kachel/qwen4-agent"
+}
+```
+
+## What was tested
+
+A real agent loop (read-only tools `read`, `glob`, `grep`, `list`, `bash`, plus `edit`, `write`, `todowrite` on
+offer) against this repository, with a 26 KB system prompt, streamed like opencode, over both APIs.
+
+| concern | result |
+|---|---|
+| tool calls well-formed | ~70 calls over 16 agent runs, 0 invalid; streaming and non-streaming; OpenAI and Anthropic API |
+| several calls in one response | yes (3 `read`s at once) |
+| prompt cache in a tool loop | each step reprocesses only the new tool output (e.g. 229 new / 11029 cached tokens, 0.4 s), also when the client does not send reasoning back |
+| long sessions | prompt processing ~2700 tok/s and generation 55-65 tok/s up to 100k tokens; a cold 100k-token session takes ~37 s |
+| reasoning effort from the client | the Qwen4 template only knows low / high / xhigh / off and failed every request with `medium`, `minimal` or `max` (HTTP 400, OpenAI and Anthropic API); fixed with `effort_aliases` |
+| thinking-off profile + effort from the client | `qwen4-fast` failed any request carrying an effort (HTTP 500); its aliases map every level to off |
+| health checks vs idle sleep | `/health`, `/v1/models`, `/props`, `/metrics` do not keep the server awake; `/slots` does (so `kachelctl status` no longer reads it) |
+| parallel requests | see below |
+
+The tool-call checks are part of the prompt suite (`kachelctl quality --prompts`: `tools-parallel`,
+`tools-nothink`), so a llama.cpp update that breaks the Qwen4 tool-call parser shows up there.
+
+## Parallel requests
+
+Extra slots need VRAM for their compute buffers; with the 128k f16 KV cache they only fit with more MoE layers on
+the CPU. Throughput is bound by the CPU-side experts, so slots share the speed rather than adding to it.
+
+| setup | 1 request (prose / code / edit tok/s, prompt) | concurrent |
+|---|---|---|
+| `qwen4`: 1 slot, n-cpu-moe 31 | 61 / 72 / 212, 2549 | second request waits |
+| `qwen4-agent`: 2 slots, n-cpu-moe 32 | 59 / 69 / 208, 2390 | 2 × 37 = 69 tok/s; two agents 28 s vs ~37 s one after the other |
+| 2 slots, n-cpu-moe 31 | out of VRAM under concurrent load | |
+| 4 slots, n-cpu-moe 35 | 54 tok/s single | 4 × 20 = 74 tok/s |
+
+Two slots share one 128k KV pool (`kv-unified`): one long session plus short side requests fit, two sessions that
+are both near 128k do not.
+
+## Not tested
+
+- Thinking level for agent quality: `low` keeps steps fast (most steps think < 100 characters). Whether `high` plans
+  better on real tasks needs real tasks; a harness can send `reasoning_effort: "high"` per request.
+- An actual opencode / Hermes session end to end.

@@ -80,3 +80,18 @@ text = "Write a Rust function that parses a duration like \"1h30m15s\" into seco
 id = "german"
 think = false
 text = "Erkläre in drei Sätzen auf Deutsch, was ein Mixture-of-Experts-Modell ist."
+
+# Agent harness: tool calls must parse (llama.cpp's per-template tool-call parser changes between builds).
+[[prompt]]
+id = "tools-parallel"
+think = true
+tools = "agent-tools.json"
+text = "Read these three files at once and tell me each one's first doc comment line: crates/kachelctl/src/slot.rs, crates/kachelctl/src/status.rs, crates/kachelctl/src/apply.rs. Call the read tool for all three in a single response."
+check = { tool_calls = ['^read .*slot\.rs', '^read .*status\.rs', '^read .*apply\.rs'] }
+
+[[prompt]]
+id = "tools-nothink"
+think = false
+tools = "agent-tools.json"
+text = "Find every line in the Rust sources under crates/ that mentions `effort_aliases`."
+check = { tool_calls = ['^(grep|bash) .*effort_aliases'] }

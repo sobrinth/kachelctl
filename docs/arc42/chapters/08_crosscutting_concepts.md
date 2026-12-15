@@ -63,6 +63,11 @@ args = { reasoning = "off", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
 - `vision = true` requires an mmproj in `files` or `mmproj`.
 - `reasoning = true` together with `reasoning = "off"` is a warning.
 
+`effort_aliases` (inherited, merged) maps reasoning-effort names the chat template rejects to ones it accepts, e.g.
+`medium = "low"`. Clients send OpenAI levels; an unknown level fails the request. On every start kachelctl reads the
+template from the GGUF, prepends the mapping as Jinja and passes the result as `--chat-template-file`
+(`~/.local/state/kachelctl/templates/<id>.jinja`): no template copy in the repo that could go stale.
+
 Later, an export to LiteLLM/aihub-core `model_info` (`max_input_tokens`, `supports_function_calling`, …) can be
 generated from the same data.
 

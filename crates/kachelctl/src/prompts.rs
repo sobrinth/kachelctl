@@ -83,8 +83,12 @@ pub struct SuitePrompt {
     pub id: String,
     pub think: Option<bool>,
     pub text: String,
+    /// OpenAI tool definitions offered with the prompt (JSON file relative to prompts/).
+    pub tools: Option<PathBuf>,
     #[serde(default)]
     pub check: Check,
+    #[serde(skip)]
+    pub tools_json: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -95,6 +99,10 @@ pub struct Check {
     /// The answer must be valid JSON (a code fence is allowed but noted).
     #[serde(default)]
     pub json: bool,
+    /// Every pattern must match one tool call, written `name {arguments json}`; every call's arguments
+    /// must be a JSON object.
+    #[serde(default)]
+    pub tool_calls: Vec<String>,
 }
 
 impl Prompts {
@@ -115,6 +123,14 @@ impl Prompts {
         }
         prompts.cache.text_a = read(&dir.join(&prompts.cache.doc_a))?;
         prompts.cache.text_b = read(&dir.join(&prompts.cache.doc_b))?;
+        for prompt in &mut prompts.suite {
+            if let Some(file) = &prompt.tools {
+                let path = dir.join(file);
+                let tools = serde_json::from_str(&read(&path)?)
+                    .map_err(|e| Error::Refused(format!("{}: {e}", path.display())))?;
+                prompt.tools_json = Some(tools);
+            }
+        }
         Ok(prompts)
     }
 

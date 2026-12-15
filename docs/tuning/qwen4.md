@@ -4,6 +4,14 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-15: agent harness use
+
+Details in [docs/agents.md](../agents.md). Tool calls (parallel, streamed, OpenAI and Anthropic API) parse
+cleanly; the prompt cache works in tool loops; speed holds to 100k tokens (~2700 tok/s prompt, 55-65 tok/s
+generation). Fixed: client effort levels `medium`/`minimal`/`max` failed every request (`effort_aliases`), `/slots`
+polling kept the server awake. New `qwen4-agent`: 2 slots, n-cpu-moe 32 (31 runs out of VRAM under concurrent
+load), single request -2..-6%, two at once 37 + 37 tok/s.
+
 ## 2026-12-15: serving features (phase 4) on llama.cpp `fdbe49388`
 
 Speed workloads now use three different prompts per workload (one per rep) plus a file-edit prompt: `ngram-mod`

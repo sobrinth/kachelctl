@@ -1,5 +1,6 @@
 //! Resolving a model: the `inherits` chain, the arg layers and the launch policies.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -38,6 +39,8 @@ pub struct Model {
     pub build: String,
     pub provenance: Provenance,
     pub capabilities: Capabilities,
+    /// Unknown reasoning-effort name -> one the chat template accepts (inherited, merged).
+    pub effort_aliases: BTreeMap<String, String>,
     pub args: Table,
 }
 
@@ -114,6 +117,7 @@ impl Config {
         let mut provenance = None;
         let mut capabilities = Capabilities::default();
         let mut args = Table::new();
+        let mut effort_aliases = BTreeMap::new();
         for name in chain.iter().rev() {
             let Some(entry) = models.get(name) else { continue };
             description = entry.description.clone().or(description);
@@ -124,6 +128,7 @@ impl Config {
             build = entry.build.clone().or(build);
             provenance = entry.provenance.or(provenance);
             capabilities.overlay(&entry.capabilities);
+            effort_aliases.extend(entry.effort_aliases.clone());
             overlay(&mut args, &entry.args);
         }
 
@@ -154,6 +159,7 @@ impl Config {
             build,
             provenance: provenance.unwrap_or_default(),
             capabilities,
+            effort_aliases,
             args,
         })
     }

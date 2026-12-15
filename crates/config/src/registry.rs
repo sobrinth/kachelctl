@@ -42,6 +42,11 @@ pub struct Entry {
     pub provenance: Option<Provenance>,
     #[serde(default)]
     pub capabilities: Capabilities,
+    /// Reasoning-effort names the chat template does not know, mapped to ones it does (e.g. `medium =
+    /// "high"`): agent harnesses send OpenAI levels, and an unknown level fails the request. kachelctl
+    /// passes the GGUF's template with this mapping prepended (`--chat-template-file`).
+    #[serde(default)]
+    pub effort_aliases: BTreeMap<String, String>,
     #[serde(default)]
     pub args: toml::Table,
 }

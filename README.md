@@ -36,6 +36,9 @@ kachelctl bench [model] --scenario cache         # tokens re-processed: next tur
 kachelctl quality [model] [--kld|--prompts] [--set key=value] [--reference model] # KL divergence + prompt suite
 ```
 
+Agent harnesses (opencode, Hermes, …): `kachelctl serve qwen4-agent`, setup and test results in
+[docs/agents.md](docs/agents.md).
+
 Results and decisions: [docs/tuning](docs/tuning).
 
 Architecture: [docs/arc42](docs/arc42/README.md).
