@@ -46,7 +46,10 @@ common=(-m "$MODEL_PATH" -f "$CORPUS" -c "$CHUNK" -b "$CHUNK" -ub "${UBATCH:-204
 [ -n "${LAZY_MODE:-}" ] && common+=(-lzm "$LAZY_MODE")
 [ -n "${LOAD_MODE:-}" ] && common+=(-lm "$LOAD_MODE")
 
-BASE="$KLD_DIR/$(basename "$MODEL_PATH" .gguf)-c$CHUNK-n$CHUNKS.f16.logits"
+# one reference per llama.cpp build: a reference from another build would count build changes as KV damage
+BUILD_ID="$(basename "$(dirname "$LLAMA_BIN")")"   # e.g. stable-fdbe493884ea
+BASE="$KLD_DIR/$(basename "$MODEL_PATH" .gguf)-c$CHUNK-n$CHUNKS.$BUILD_ID.f16.logits"
+echo "llama.cpp build: $BUILD_ID" | tee "$OUT/build.txt"
 if [ ! -s "$BASE" ]; then
   echo "== reference run (f16 KV) -> $BASE"
   "$LLAMA_BIN/llama-perplexity" "${common[@]}" -ctk f16 -ctv f16 --kl-divergence-base "$BASE" \
