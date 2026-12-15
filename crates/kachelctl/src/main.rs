@@ -4,6 +4,7 @@ mod build;
 mod check;
 mod doctor;
 mod gpu;
+mod inspect;
 mod list;
 mod pull;
 mod serve;
@@ -50,6 +51,8 @@ enum Command {
     Serve(serve::ServeArgs),
     /// Download a model's files, verify their sha256 and pin them in kachel.lock
     Pull(pull::PullArgs),
+    /// Show GGUF metadata of a model or file, next to the configured values
+    Inspect(inspect::InspectArgs),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -122,6 +125,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),
+        Command::Inspect(args) => inspect::inspect(&cfg, args, cli.json),
     }
 }
 
