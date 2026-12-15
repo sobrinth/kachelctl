@@ -5,8 +5,10 @@ mod check;
 mod doctor;
 mod gpu;
 mod inspect;
+mod launch;
 mod list;
 mod pull;
+mod run;
 mod serve;
 mod supervise;
 mod verified;
@@ -49,6 +51,8 @@ enum Command {
     },
     /// Start llama-server with a model and supervise it (foreground, systemd-ready)
     Serve(serve::ServeArgs),
+    /// Chat with a model in the terminal (llama-cli, same config as serve)
+    Run(run::RunArgs),
     /// Download a model's files, verify their sha256 and pin them in kachel.lock
     Pull(pull::PullArgs),
     /// Show GGUF metadata of a model or file, next to the configured values
@@ -124,6 +128,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve(args) => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
+        Command::Run(args) => run::run(&cfg, args, cli.json),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),
         Command::Inspect(args) => inspect::inspect(&cfg, args, cli.json),
     }

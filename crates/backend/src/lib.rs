@@ -294,6 +294,30 @@ impl LlamaCpp {
     }
 }
 
+impl LlamaCpp {
+    /// Renders the llama-cli command (interactive chat). Same rules as [`LlamaCpp::render_server`].
+    pub fn render_cli(
+        &self,
+        model: &Path,
+        mmproj: Option<&Path>,
+        args: &Table,
+        known: Option<&KnownFlags>,
+        extra: &[String],
+    ) -> Result<Rendered> {
+        let mut argv = vec!["--model".to_owned(), path_arg(model)];
+        if let Some(mmproj) = mmproj {
+            argv.extend(["--mmproj".to_owned(), path_arg(mmproj)]);
+        }
+        let dropped = render_args(args, known, &mut argv)?;
+        argv.extend(extra.iter().cloned());
+        Ok(Rendered {
+            program: self.binary(Tool::Cli),
+            argv,
+            dropped,
+        })
+    }
+}
+
 /// `key = value` → `--key value`; `true` → `--key`; `false` → `--no-key`; arrays repeat the flag.
 fn render_args(args: &Table, known: Option<&KnownFlags>, argv: &mut Vec<String>) -> Result<Vec<String>> {
     let mut dropped = Vec::new();
