@@ -17,7 +17,7 @@ keeps its n-gram pool across requests, so repeating an identical generation infl
 | edit the first message, return to an earlier conversation | 2053 / 2126 tokens processed: the checkpoint is taken one ubatch before the end of the prompt (ubatch 1024 → 1029) | keep ubatch 2048 (1024 would save 0.2 s here but costs 2 s on every cold 13k prompt) |
 | `checkpoint-min-step` 8192 / 2048 / 512 | no difference | default |
 | `cache-ram` (default 8 GiB) | 8 distinct 13.6k-token conversations fit without eviction; revisiting any processes 4 tokens | default |
-| `sleep-idle-seconds` | asleep: llama-server 258 MiB VRAM (from 13.5 GB), 1.1 GB RAM; first request after sleep 6.7 s instead of 0.6 s; the prompt cache is lost | not enabled by default: a desktop trade-off, recipe in CHECKLIST |
+| `sleep-idle-seconds` | asleep: llama-server 258 MiB VRAM (from 13.5 GB), 1.1 GB RAM; first request after sleep 6.7 s instead of 0.6 s; the prompt cache is lost | **enabled, 1800 s** (harness `[args]`, user decision). Upstream discards the RAM prompt cache on wake (rebuilt in `load_model`; it stays allocated while asleep, RSS ~2 GB): both cached documents re-processed in full after waking |
 | slot save/restore (`kachelctl slot`) | 13.6k tokens: 670 MB file, save 0.1 s, restore 0.07 s, then 4 tokens processed instead of 13.6k (5 s); works across a restart | enabled by `serve` (`server.slots`) |
 
 ## 2026-12-15: kachelctl baseline on llama.cpp `fdbe49388`
