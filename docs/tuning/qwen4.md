@@ -4,6 +4,22 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-15: serving features (phase 4) on llama.cpp `fdbe49388`
+
+Speed workloads now use three different prompts per workload (one per rep) plus a file-edit prompt: `ngram-mod`
+keeps its n-gram pool across requests, so repeating an identical generation inflated later reps (code ±13.6).
+
+| feature | measured | decision |
+|---|---|---|
+| speculative decoding (`bench --sweep spec-type=…`) | no speculation 55 prose / 55 code / 55 edit; MTP 62 / 75 / 78; **MTP + `ngram-mod` 62 / 73 / 212** (edit ×2.8); MTP + `ngram-simple` code −6%; `ngram-mod` alone 54 / 53 / 190 (prose −10%, code −25%) | **adopted `draft-mtp,ngram-mod`** (`bench --apply`) |
+| MTP draft length `spec-draft-n-max` 1 / 2 / 3 | 1: prose +6%, code −5%; 3: prose −3%, code +4%, edit +14%; prose varies ±4% between runs | keep 2 |
+| prompt cache, next turn / regenerate (`bench --scenario cache`, ~13.6k-token documents) | 28 / 4 tokens processed | defaults are right |
+| edit the first message, return to an earlier conversation | 2053 / 2126 tokens processed: the checkpoint is taken one ubatch before the end of the prompt (ubatch 1024 → 1029) | keep ubatch 2048 (1024 would save 0.2 s here but costs 2 s on every cold 13k prompt) |
+| `checkpoint-min-step` 8192 / 2048 / 512 | no difference | default |
+| `cache-ram` (default 8 GiB) | 8 distinct 13.6k-token conversations fit without eviction; revisiting any processes 4 tokens | default |
+| `sleep-idle-seconds` | asleep: llama-server 258 MiB VRAM (from 13.5 GB), 1.1 GB RAM; first request after sleep 6.7 s instead of 0.6 s; the prompt cache is lost | not enabled by default: a desktop trade-off, recipe in CHECKLIST |
+| slot save/restore (`kachelctl slot`) | 13.6k tokens: 670 MB file, save 0.1 s, restore 0.07 s, then 4 tokens processed instead of 13.6k (5 s); works across a restart | enabled by `serve` (`server.slots`) |
+
 ## 2026-12-15: kachelctl baseline on llama.cpp `fdbe49388`
 
 First runs of `kachelctl bench` / `quality` (real server, models.toml config: n-cpu-moe 31, MTP, f16 KV, 128k):

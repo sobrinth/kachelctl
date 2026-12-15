@@ -11,6 +11,7 @@ port = 8642                      # ADR default port
 fit_target_mib = 1536            # VRAM --fit leaves free (desktop and browser grow)
 health_timeout_secs = 900        # a cold load of a 36 GB model takes minutes
 shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
+slots = true                     # serve: --slot-save-path for `kachelctl slot` (~/.local/state/kachelctl/slots)
 
 [router]                         # kachelctl serve --router
 models_max = 1                   # one 35B at a time: switching models unloads the last one (LRU)

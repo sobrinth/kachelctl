@@ -43,7 +43,9 @@ ubatch-size = 2048         # prompt speed x1.9 vs 512, generation unchanged (aut
 batch-size = 4096
 n-cpu-moe = 31             # pinned split for 128k + f16 KV + MTP: 30 is the tightest that survived load
                            # (29 crashed), 31 = one layer margin. Raise by 1-2 on "out of memory"
-spec-type = "draft-mtp"    # multi-token prediction: +9% prose, +21% code; ~64 prose / 73 code tok/s
+# MTP: +14% prose, +36% code vs none. ngram-mod drafts text that repeats the context (file edits, agents
+# re-emitting code): edits 212 vs 78 tok/s, prose/code unchanged (bench 2026-12-15)
+spec-type = "draft-mtp,ngram-mod"
 spec-draft-n-max = 2
 reasoning = "on"
 reasoning-effort = "low"   # Qwen4 template: low | high | xhigh | off; template default is high (very long).

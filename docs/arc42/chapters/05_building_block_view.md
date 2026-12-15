@@ -57,6 +57,7 @@ crates/
 | completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |
 | `bench <model> [--sweep k=v,…] [--apply]` | Speed on a real llama-server per variant (ADR), stored to `bench/*.jsonl` with full context | 3 |
 | `quality <model>` | KL divergence against stored reference logits via llama-perplexity (control + `--set` variant, `--reference` model); prompt suite | 3 |
+| `slot list\|save\|restore\|rm` | Save the processed context to disk and restore it (also after a restart) | 4 |
 | `service install` | Write `~/.config/systemd/user/kachelctl.service` (not enabled) | 5 |
 | `import <file>`, `du`, `gc` | Adopt existing GGUFs into the lock; disk usage; delete files no lock entry references | 5 |
 | later: `chat [model]` | Terminal REPL against the running server | 5 |

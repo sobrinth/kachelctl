@@ -77,6 +77,8 @@ local-llm/
 - API for other tools: OpenAI-compatible at `http://127.0.0.1:8642/v1`, model name = the model id, any API key.
 - Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-fast"`, `kachelctl ask -m qwen4-fast`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
 - Terminal chat without a server: `kachelctl run qwen4-fast` (llama-cli with the same settings).
+- Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
+- Free the GPU when idle: `sleep-idle-seconds = 1800` in `harness.toml [args]` unloads the model after 30 minutes without requests (VRAM 13.5 GB → 0.3 GB); the next request takes ~7 s and starts with an empty prompt cache.
 - Stop: `Ctrl+C`.
 
 ## 5. Tune for speed (do once per model/quant)
@@ -88,6 +90,8 @@ Every measurement goes to `bench/<model>.jsonl` with the llama.cpp commit, the r
 - `kachelctl bench [model]`: starts the model as `serve` would, measures prose and code generation (3 reps, fixed prompts), prompt speed on a ~4k-token text, prompt-cache reuse, MTP acceptance, load time and VRAM. About 1 minute per variant. Stop the server and close the browser first.
 - `kachelctl bench qwen4 --sweep n-cpu-moe=29..33 --apply`: one server per value, the model as configured first as the baseline; a variant that does not load or crashes under load is reported as failed. `--apply` writes the winner into `models.toml` (only if it is more than 3% faster; comments are kept, review the diff and commit). Several `--sweep`s form a matrix, e.g. `--sweep ubatch-size=512,2048 --sweep batch-size=2048,4096`.
 - `kachelctl quality [model]`: KL divergence against stored reference logits (`--kld`, ~1 min) and the prompt suite (`--prompts`, ~1–2 min). With `--set cache-type-k=q8_0 --set cache-type-v=q8_0` it checks a variant next to the control.
+- `kachelctl bench --scenario cache` shows how many tokens a next turn, a regenerated answer, an edited message and a conversation switch re-process (prompt cache and checkpoints).
+- A sweep value that contains commas needs `|` between values: `--sweep 'spec-type=draft-mtp|draft-mtp,ngram-mod'`. `--apply` only takes a variant that is not more than 5% slower on any workload.
 - After `kachelctl build --update`: run `bench` and `quality` once. The control KLD then shows how much the new build changed the predictions (on the reference's own build it is the noise floor, 0).
 
 Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-moe`, `--fit` works this out at every start, keeping `fit_target_mib` (1536, `harness.toml`) free for the desktop. A pinned `n-cpu-moe` is faster when tuned, but leaves no automatic headroom.

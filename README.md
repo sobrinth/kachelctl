@@ -18,6 +18,7 @@ kachelctl serve --router                         # all downloaded models, switch
 kachelctl run [model] [--set key=value] [-- llama-cli args]                    # chat in the terminal
 kachelctl status                                 # server, model, speeds, MTP acceptance, VRAM
 kachelctl ask "prompt" [--think off] [--effort high] [--temp 0.5] [-m model]   # one prompt, streamed
+kachelctl slot save|restore|list|rm <name>       # processed context to disk and back (survives restarts)
 ```
 
 Chat UI and OpenAI-compatible API at http://127.0.0.1:8642 (model name = model id). Ctrl+C stops the
@@ -31,6 +32,7 @@ Measuring (history in `bench/<model>.jsonl`, with build, args and machine contex
 
 ```sh
 kachelctl bench [model] [--sweep key=v1,v2|a..b:step]... [--apply] [--history]   # speed on a real server
+kachelctl bench [model] --scenario cache         # tokens re-processed: next turn, regenerate, edit, switch
 kachelctl quality [model] [--kld|--prompts] [--set key=value] [--reference model] # KL divergence + prompt suite
 ```
 

@@ -114,6 +114,20 @@ shared libraries `ldd` cannot find (CUDA toolkit upgraded), toolchain drift sinc
    (toml_edit, comments kept), reload the config and check that the model now resolves to the measured args;
    otherwise restore the file.
 
+## `kachelctl bench qwen4 --scenario cache`
+
+Instead of speed workloads, six requests with ~13.6k-token documents (thinking off, short answers): a cold document,
+the next turn, a regenerated answer, an edited first message, another conversation, back to the first. Each step
+records how many prompt tokens the server processed again (`timings.prompt_n`) and how many it reused
+(`cache_n`): what checkpoints, the slot and the RAM prompt cache save.
+
+## `kachelctl slot save docs` / `restore docs`
+
+`serve` starts llama-server with `--slot-save-path ~/.local/state/kachelctl/slots` (harness `server.slots`).
+`slot save` reads the served model from `/props`, calls `POST /slots/0?action=save` and writes `<name>.toml` (model,
+model file, build, tokens) next to the state file; `slot restore` refuses a state saved with another model file and
+warns on another build. Single-model servers only.
+
 ## `kachelctl quality qwen4 [--set cache-type-k=q8_0 --set cache-type-v=q8_0]`
 
 1. KLD: find reference logits for the reference model's file sha, corpus and chunking (metadata sidecar next to the
