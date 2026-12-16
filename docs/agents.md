@@ -98,7 +98,7 @@ the CPU. Throughput is bound by the CPU-side experts, so slots share the speed r
 | 2 slots, 128k, n-cpu-moe 32 | 59 / 69 / 208, 2390 | 2 × 37 tok/s | 13.9 GB: crashed once the desktop used 2.4 GB |
 | **`qwen4-agent`: 2 slots, 96k, n-cpu-moe 31** | 63 tok/s prose | 39 + 36 tok/s | 13.1 GB |
 | 4 slots, 128k, n-cpu-moe 35 | 54 tok/s single | 4 × 20 = 74 tok/s | 13.9 GB |
-| `qwen4-abliterated-agent`: 2 slots, 96k, n-cpu-moe 31 + 2 GiB MoE expert cache (uncensored) | 103 tok/s prose (code 100, edit 248), prompt 2641 | unmeasured: 2 × ~60k-token prompts overflow the pool (no OOM) | 13.4 GB idle; 15.4 GB peak in the concurrent test |
+| `qwen4-abliterated-agent`: 2 slots, 256k, n-cpu-moe 40 + 2 GiB MoE expert cache (uncensored) | 82 / 82 / 194, 2206 | 170k + 52k sessions: 18 + 46 tok/s while the second prompt is read | 15.1 GB (desktop included) |
 
 f16 KV costs 1.3 GB per 32k tokens, about two MoE layers' worth, so a smaller context is the cheaper way to make
 room than moving experts to the CPU. Two slots share one 96k KV pool (`kv-unified`): one long session plus short

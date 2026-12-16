@@ -4,6 +4,30 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-16: 256k context for qwen4-abliterated-agent (KV on the GPU, all experts behind the MoE cache)
+
+`scripts/tune-context.sh`, 3 reps each ([history](../../bench/qwen4-abliterated-agent.jsonl)). "vs base" compares
+prose + code with the 96k baseline of the same run, because the runs differ by ~4%.
+
+| ctx / n-cpu-moe / moe-cache-mib | prose | code | edit | prompt | vs base | peak VRAM, load gate |
+|---|---|---|---|---|---|---|
+| 96k / 31 / 2048 (before) | 106.8 | 104.1 | 255.5 | 2710 | | |
+| 96k / 40 / 6144 | 124.3 | 118.2 | 247.9 | 2425 | +15% | 14.4 GB |
+| 160k / 40 / 4096 | 111.8 | 105.5 | 225.9 | 2345 | +3% | 14.7 GB |
+| 96k / 31 / 2048 (second baseline) | 102.5 | 99.7 | 243.2 | 2604 | | |
+| **256k / 40 / 2048 (adopted)** | 82.1 | 82.1 | 193.8 | 2206 | −19% | 15.1 GB |
+| 256k / 40 / 1536 | 75.4 | 76.1 | 185.3 | 2162 | −25% | 15.1 GB |
+
+- **Load gate** (a prompt of 65% of the pool, then that conversation continued next to a second one of 20%): generation
+  after the deep prompt 100 / 86 / 75 tok/s at 64k / 106k / 170k. At 256k with both running: 46 tok/s for the second
+  conversation, 18 for the long one, which waits while the 52k prompt is read. No OOM. Prompt suite at 256k: 6 of 6
+  graded prompts pass (160k not run).
+- **KV in RAM** (`kv-offload = false`) is out: 11.6 tok/s at 96k, 5.0 at 256k; 512k fails on 4.7 GB of compute buffers.
+- **512k** does not fit on the GPU: f16 KV takes about 25 KiB per token, 12.5 GB.
+- Decision: 256k. Longer agent sessions are worth the −19%, and both slots share the pool.
+- Pitfall: a background client (`opencode serve`) kept sending requests to port 8642 and halved several results. Those
+  records were removed; the script now uses its own port and flags reps that differ by more than 10%.
+
 ## 2026-12-16: MoE weight cache for qwen4-abliterated-agent (decode +75%)
 
 `scripts/tune-serving.sh` against the agent config (2 slots, 96k): prompt-cache size, ubatch, then an
