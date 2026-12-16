@@ -17,6 +17,7 @@ cache-type-k = "f16"
 cache-type-v = "f16"
 # only same-origin browser requests (the built-in UI); non-browser clients are not affected by CORS
 cors-origins = "localhost"
+cache-ram = 16384          # prompt cache 8 -> 16 GiB: no regression, revisits faster (bench 2026-12-16, tune-serving.sh)
 
 # Qwen4 family (GGUF general.architecture = qwen4exp). Sampling = Unsloth/Qwen recommendation, thinking mode.
 [families.qwen4exp.args]
@@ -125,10 +126,11 @@ args = { spec-type = "ngram-mod", n-cpu-moe = 28 }
 [models.qwen4-abliterated-agent]
 description = "qwen4-abliterated-ud for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
 inherits = "qwen4-abliterated-ud"
-# Same shape as qwen4-agent: 2 slots share one unified 96k KV pool. The inherited n-cpu-moe 28 stays: prose 59, code 60,
-# edit 219, prompt 2497 tok/s, 12.7 GB; 29 is equally fast within noise and saves 0.45 GB (first step on "out of
-# memory"), 31 is 4-7% slower. Two concurrent prompts filled the whole pool without running out of VRAM (14.7 of
-# 16.3 GB used, desktop included), but overflowed it (59k tokens each), so two-at-once generation speed is not
-# measured. Bench 2026-12-16.
+# Same shape as qwen4-agent: 2 slots share one unified 96k KV pool. MoE cache (tune-serving.sh, bench 2026-12-16):
+# caching hot experts in VRAM beats static layer placement. n-cpu-moe 31 + 2 GiB expert cache: tg 103, code 100,
+# edit 248, prompt 2641 tok/s (pp -4.6% vs 28/0), 13.4 GB, stable across 3 reps. The 28/30 rows ran out of VRAM
+# headroom for the cache under load (28/1024 and 30/2048 OOM, 28/2048 at startup); 31/1024 = 85 tg, so more cache
+# kept helping. Concurrent 2 × ~60k test: no OOM, peak 15.4 of 16.3 GB (outputs squeezed by the 96k pool —
+# pre-existing: the test doc alone tokenizes to ~60k). The quality suite must still pass (cache eats the fit headroom).
 capabilities = { context = 98304 }
-args = { parallel = 2, kv-unified = true }
+args = { parallel = 2, kv-unified = true, n-cpu-moe = 31, moe-cache-mib = 2048 }

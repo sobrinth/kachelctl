@@ -4,7 +4,47 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-16: MoE weight cache for qwen4-abliterated-agent (decode +75%)
+
+`scripts/tune-serving.sh` against the agent config (2 slots, 96k): prompt-cache size, ubatch, then an
+n-cpu-moe × moe-cache-mib matrix, 3 reps each ([history](../../bench/qwen4-abliterated-agent.jsonl)). Decode
+was bound by the CPU-resident experts; caching hot experts in VRAM beats static layer placement.
+
+| n-cpu-moe / moe-cache-mib | tg | code | edit | prompt | VRAM |
+|---|---|---|---|---|---|
+| 28 / 0 (control) | 59.0 | 58.7 | 212.5 | 2767 | 12.7 GB |
+| 30 / 0 | 55.2 | 56.3 | 203.8 | 2637 | 11.8 GB |
+| 30 / 1024 | 86.6 | 87.6 | 236.2 | 2660 | 12.8 GB |
+| 31 / 0 | 54.7 | 55.4 | 201.0 | 2609 | 11.3 GB |
+| 31 / 1024 | 84.6 | 86.3 | 230.9 | 2617 | 12.3 GB |
+| **31 / 2048 (adopted)** | **103.2 ±0.8** | **100.2** | **248.2** | **2641** | **13.4 GB** |
+
+28 / 1024, 28 / 2048 and 30 / 2048 failed — CUDA OOM under load, `cudaMalloc` OOM at startup, server dead
+mid-run: the 28-row split leaves no headroom for the cache under load. 31 / 1024 shows more cache kept
+helping; 31 / 2048 wins, stable over 3 reps: tg +75% over the 59 tok/s control, pp −4.6% (draft acceptance
+dips 0.95 → 0.90 with the cache on, decode still jumps). Fallback if a gate fails: `moe-cache-mib = 1024`
+(84.6 tg).
+
+`ubatch-size = 4096` failed under load (bigger compute buffers; VRAM is the bind). `cache-ram` 8 → 16 GiB:
+the scenario shows no regression (revisits still process 4 tokens), adopted for the eviction headroom longer
+agent sessions need. Both land in models.toml (`cache-ram` in `[defaults.args]`).
+
+Concurrent gate (tune-agent.sh step 3, run from inside a session): no OOM, peak 15359 MiB of 16303, server
+healthy afterwards. Both answers were squeezed short: the test document alone tokenizes to 59,825 tokens
+(the script's bytes/4 estimate says ~48k) and 2 × 60k > the 96k unified pool, so full-output concurrency on
+it was never possible (pre-existing — documented under the old config too); testing from inside the session
+added ~28k more context to the pool. The VRAM evidence passes the gate; the quality suite is the remaining gate.
+
+Runtime alternatives, researched and deferred (user decision: measure the cheap options first): the model uses
+the new `qwen4exp` arch, supported by the pinned build (`fdbe49388`), which also contains the sparse-attention
+merges #33007/#33682 with no user-facing flag to test; ik_llama.cpp and KTransformers attack the same
+CPU-expert bottleneck differently; vLLM / SGLang / ExLlama are parked unmeasured. KV q8_0 (with the
+sparse-FA fallback question, KLD 0.033) is worth revisiting only if VRAM pressure stays binding.
+
 ## 2026-12-16: qwen4-abliterated-agent (2 slots, 96k, Qwara UD-Q4_K_M)
+
+*Superseded the same day by the MoE-cache entry above: n-cpu-moe 31 + `moe-cache-mib 2048` decodes 103 vs 59
+tok/s. The sweep below stands as the record for static layer placement.*
 
 Agent profile of qwen4-abliterated-ud (`scripts/tune-agent.sh`; history in
 [bench/qwen4-abliterated-agent.jsonl](../../bench/qwen4-abliterated-agent.jsonl)), split sweep on a real server,
