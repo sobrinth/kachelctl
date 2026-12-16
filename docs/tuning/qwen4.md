@@ -4,6 +4,26 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-16: qwen4-abliterated-agent (2 slots, 96k, Qwara UD-Q4_K_M)
+
+Agent profile of qwen4-abliterated-ud (`scripts/tune-agent.sh`; history in
+[bench/qwen4-abliterated-agent.jsonl](../../bench/qwen4-abliterated-agent.jsonl)), split sweep on a real server,
+3 reps each:
+
+| n-cpu-moe | prose | code | edit | prompt | VRAM |
+|---|---|---|---|---|---|
+| **28 (adopted, inherited)** | 58.8 | 59.9 | 219.2 | 2497 | 12.7 GB |
+| 29 | 59.0 | 59.9 | 213.9 | 2452 | 12.2 GB |
+| 30 | 58.5 | 58.4 | 209.3 | 2423 | 11.8 GB |
+| 31 | 56.4 | 56.3 | 203.9 | 2391 | 11.3 GB |
+
+28 and 29 are a tie within noise; keep 28, 29 is the first step on "out of memory" (−0.45 GB, code −2.5%).
+Unlike qwen4-agent, the second slot did **not** force the split up: the abliterated quant's larger GPU footprint
+was the binding constraint at 1 slot, and 2 × ~59k-token prompts peaked at 14.7 of 16.3 GB (desktop included)
+without OOM — but that overflowed the 96k pool, so concurrent generation speed is unmeasured. Prompt suite
+(`quality --prompts`): all 6 graded prompts pass incl. `tools-parallel` (3 calls) and `tools-nothink`; the
+tool suite ran with both slots up.
+
 ## 2026-12-15: qwen4-abliterated-ud (Qwara UD-Q4_K_M)
 
 | variant | prose | code | edit | prompt | VRAM |

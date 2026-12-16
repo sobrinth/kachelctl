@@ -121,3 +121,14 @@ draft = "mtp-Qwen4-35B-A3B-Q8_0-abliterated.gguf"   # used only with a draft-* s
 # 1.7 GB less VRAM, spent on 3 more GPU expert layers: prose 58, code 59, edit 213, prompt 2851 tok/s, 13.2 GB
 # (vs qwen4 61 / 72 / 212 / 2549). Bench 2026-12-15.
 args = { spec-type = "ngram-mod", n-cpu-moe = 28 }
+
+[models.qwen4-abliterated-agent]
+description = "qwen4-abliterated-ud for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
+inherits = "qwen4-abliterated-ud"
+# Same shape as qwen4-agent: 2 slots share one unified 96k KV pool. The inherited n-cpu-moe 28 stays: prose 59, code 60,
+# edit 219, prompt 2497 tok/s, 12.7 GB; 29 is equally fast within noise and saves 0.45 GB (first step on "out of
+# memory"), 31 is 4-7% slower. Two concurrent prompts filled the whole pool without running out of VRAM (14.7 of
+# 16.3 GB used, desktop included), but overflowed it (59k tokens each), so two-at-once generation speed is not
+# measured. Bench 2026-12-16.
+capabilities = { context = 98304 }
+args = { parallel = 2, kv-unified = true }
