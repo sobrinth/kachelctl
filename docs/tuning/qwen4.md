@@ -4,6 +4,22 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-16: MoE cache for qwen4-abliterated-ud (1 slot, 128k: decode ×2.2)
+
+The agent profile's result applied to the single-slot profile: `MODEL=qwen4-abliterated-ud scripts/tune-context.sh`, 3
+reps each ([history](../../bench/qwen4-abliterated-ud.jsonl)).
+
+| ctx / n-cpu-moe / moe-cache-mib | prose | code | edit | prompt | peak VRAM, load gate |
+|---|---|---|---|---|---|
+| 128k / 28 / 0 (before) | 53.8 | 52.9 | 208.4 | 2922 | |
+| 128k / 40 / 5120 | 117.5 | 107.8 | 227.9 | 2354 | not run |
+| **128k / 40 / 6144 (adopted)** | 118.2 | 113.7 | 240.8 | 2424 | 14.7 GB |
+| 256k / 40 / 2048 | 83.8 | 83.6 | 196.5 | 2316 | 14.2 GB |
+
+Prompt processing is 17% slower, everything else faster; 102 tok/s after an 85k prompt. 128k stays: 256k would cost 28%
+of the generation speed. The official-quant profiles (`qwen4` and its children, with MTP) do not use the cache yet:
+untested.
+
 ## 2026-12-16: 256k context for qwen4-abliterated-agent (KV on the GPU, all experts behind the MoE cache)
 
 `scripts/tune-context.sh`, 3 reps each ([history](../../bench/qwen4-abliterated-agent.jsonl)). "vs base" compares

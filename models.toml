@@ -119,9 +119,12 @@ files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
 draft = "mtp-Qwen4-35B-A3B-Q8_0-abliterated.gguf"   # used only with a draft-* spec-type (see below)
 # The separate MTP head does not fit: it brings its own draft context, out of VRAM at load (n-cpu-moe 31) or under
 # load (33); its experts on the CPU (spec-draft-cpu-moe) make it slower than no MTP. Without it the model needs
-# 1.7 GB less VRAM, spent on 3 more GPU expert layers: prose 58, code 59, edit 213, prompt 2851 tok/s, 13.2 GB
-# (vs qwen4 61 / 72 / 212 / 2549). Bench 2026-12-15.
-args = { spec-type = "ngram-mod", n-cpu-moe = 28 }
+# 1.7 GB less VRAM (bench 2026-12-15).
+# All 40 expert layers in RAM + a 6 GiB MoE cache for the hot experts in VRAM: prose 118, code 114, edit 241, prompt
+# 2424 tok/s at 128k, vs 54 / 53 / 208 / 2922 with 28 static layers and no cache. 102 tok/s after an 85k prompt, peak
+# 14.7 of 16.3 GB (desktop included). On "out of memory": moe-cache-mib 5120 (-3%). 256k fits with cache 2048 (84 tok/s).
+# Bench 2026-12-16, tune-context.sh.
+args = { spec-type = "ngram-mod", n-cpu-moe = 40, moe-cache-mib = 6144 }
 
 [models.qwen4-abliterated-agent]
 description = "qwen4-abliterated-ud for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
