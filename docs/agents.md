@@ -16,7 +16,7 @@ kachelctl stop                   # when done (idle sleep frees the GPU after 15 
 | Anthropic base URL | `http://127.0.0.1:8642` (`/v1/messages`) |
 | API key | any string (a key is only checked if `server.api_key_file` is set) |
 | model name | anything works on a single-model server; use the id (`qwen4-agent`) so the router (`serve --router`) can pick the model |
-| context window | 262144 tokens, shared by both slots (tell the client, so it compacts in time; never two full-context requests at once, see below) |
+| context window | 262144 tokens, shared by both slots (tell the client, so it compacts in time; parallel requests are held by the admission coordinator, see below) |
 | tool calls | yes, also several in one response (`parallel_tool_calls`) |
 | reasoning | returned separately (`reasoning_content`, Anthropic `thinking` blocks); sending it back is optional |
 | reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
@@ -31,7 +31,7 @@ generation and subagents next to the main loop).
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "compaction": { "auto": true, "buffer": "25%", "keep": { "tokens": 15000 }, "background": false },
+  "compaction": { "auto": true, "buffer": "15%", "keep": { "tokens": 15000 }, "background": false },
   "provider": {
     "kachel": {
       "npm": "@ai-sdk/openai-compatible",
@@ -131,6 +131,11 @@ overflows; opencode logs it as `background compaction failed … Context size ha
 Client-side fix (still valid): `"compaction": { "background": false }` in opencode.json — compaction then runs in
 the foreground at the next safe point, serialized after the step. The setting is global (the provider-level
 `compaction` only takes `type: "summary" | "native"`). Trade-off: the session pauses while the summary is written.
+
+The `buffer` was 25% during the incident (compaction at ~196k) as a safety margin against the shared pool. Since
+the coordinator landed the margin is not needed: `buffer` back to the client default 15% (compaction at ~222k).
+The floor is `limit.output` (32768 = 12.5%): below it the coordinator would clamp `max_tokens` to fit the pool and
+truncate a long generation.
 
 Server-side fix (2026-12-17, since makes the client-side one optional): the admission coordinator
 ([ADR](arc42/decisions/2026_12_17_kv_admission_coordinator.md)) counts each gated request exactly and, when it does
