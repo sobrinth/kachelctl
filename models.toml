@@ -68,9 +68,12 @@ inherits = "qwen4"
 # a slot ("Context size has been exceeded"); client fix: compaction.background = false. See docs/agents.md.
 # No MTP: at 256k its draft context takes VRAM from the cache, and
 # after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17). Peak 14.9 GB with
-# 170k + 52k running at once.
+# 170k + 52k running at once. No ngram-mod either: it cost ~8% on fresh prompt processing and
+# drew nothing on the edit/switch steps (bench cache scenario, 8.5% live acceptance; 2026-12-17),
+# and prompt re-processing is the agent hot path. "none" overrides the inherited draft-mtp,ngram-mod
+# (the arg layers cannot remove a key).
 capabilities = { context = 262144 }
-args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }
+args = { parallel = 2, kv-unified = true, spec-type = "none", moe-cache-mib = 4608 }
 
 [models.qwen4-vision]
 description = "qwen4 with image input"
