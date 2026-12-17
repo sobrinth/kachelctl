@@ -69,7 +69,7 @@ enum Command {
     Start(serve::ServeArgs),
     /// Stop the background server
     Stop,
-    /// Stop the background server and start it again with the current config
+    /// Restart the background server with the current config (same model unless one is given)
     Restart(serve::ServeArgs),
     /// Log of the background server (journald)
     Logs {

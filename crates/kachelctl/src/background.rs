@@ -131,12 +131,25 @@ pub async fn start(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `kachelctl restart`: stop a running background server (if any), then start with the current config.
-pub async fn restart(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
+/// `kachelctl restart`: stop a running background server (if any), then start again. Without `--model`
+/// it restarts what the unit runs (from its description), not the default model; with no unit running it
+/// starts the default.
+pub async fn restart(cfg: &Config, mut args: ServeArgs) -> Result<ExitCode> {
     if matches!(
         unit_state().as_str(),
         "active" | "activating" | "reloading" | "deactivating"
     ) {
+        if args.model.is_none()
+            && !args.router
+            && let Some(desc) = unit_description()
+            && let Some(id) = desc
+                .trim_start_matches("kachelctl serve ")
+                .split_whitespace()
+                .next()
+                .filter(|id| cfg.model_ids().any(|m| m == *id))
+        {
+            args.model = Some(id.to_owned());
+        }
         let _ = stop()?;
     }
     start(cfg, args).await

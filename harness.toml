@@ -2,7 +2,7 @@
 # Paths may start with ~/.
 
 models_dir = "~/models"          # flat store: <models_dir>/<org>/<repo>/<path in repo>
-default_model = "qwen4"          # `kachelctl serve` without a model
+default_model = "qwen4-abliterated-agent"   # `kachelctl serve` without a model
 
 [server]
 host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
