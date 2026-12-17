@@ -17,6 +17,25 @@ cxx = "16.2.1"
 cmake = "4.5.1"
 driver = "620.85.02"
 
+[builds.unsloth]
+commit = "cf15641dff3f155f919c14c776ed38364e712c1c"
+from = "b13171-mix-b01aa90"
+archive = "https://github.com/unslothai/llama.cpp/releases/download/b13171-mix-b01aa90/llama.cpp-source-commit-cf15641dff3f155f919c14c776ed38364e712c1c.tar.gz"
+archive_sha256 = "392293c06b55fedcbe3193cbf123e7ae9954e095de67142c2959e854d175c6c9"
+cmake_flags = [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DGGML_CUDA=ON",
+    "-DCMAKE_CUDA_ARCHITECTURES=120",
+    "-DGGML_NATIVE=ON",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++",
+]
+nvcc = "13.5.79"
+cuda = "13.5.1-1"
+cxx = "16.2.1"
+cmake = "4.5.1"
+driver = "620.85.02"
+
 [files."Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF/Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
 repo = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF"
 revision = "987ba302abee8db97868336d394f06eb517776a1"

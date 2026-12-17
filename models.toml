@@ -34,20 +34,23 @@ source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q4_K_XL/*"] }
 files = ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]
 # 128k: generation barely slows as it fills (sparse attention). Long documents: qwen4-long
 capabilities = { context = 131072, tools = true, reasoning = true, vision = false }
+build = "unsloth"          # inherited; +25% prose, +45% edits over stable with the same args (2026-12-17)
 # The template knows low | high | xhigh | off and fails a request with any other level (HTTP 400). Agent harnesses
 # send OpenAI levels: medium keeps the configured default (low), max is the deepest. SillyTavern passes its own
 # auto / min unchanged to custom endpoints.
 effort_aliases = { auto = "low", min = "low", minimal = "low", medium = "low", max = "xhigh" }
 
 [models.qwen4.args]
-# KV stays f16 (defaults): with any quantized/mixed KV llama.cpp falls back from the fused sparse-attention
-# path to a dense-mask one that predicts worse (KLD 0.033, PPL +1%; kv-compare 2026-12-15)
+# q8_0 KV: half the VRAM of f16, the rest goes to the MoE cache. Its KLD vs f16 (0.032) is this model's noise floor:
+# f16 with another ubatch-size gives the same 0.033 (2026-12-17, replaces the f16-only rule)
+cache-type-k = "q8_0"
+cache-type-v = "q8_0"
 lazy-mode = "on"           # n-gram table read from disk on demand (Unsloth recommendation)
 load-mode = "none"         # pinned RAM copy instead of mmap: prompt speed x2.2, less noise (autotune 2026-12-14)
 ubatch-size = 2048         # prompt speed x1.9 vs 512, generation unchanged (autotune run 2)
 batch-size = 4096
-n-cpu-moe = 31             # pinned split for 128k + f16 KV + MTP: 30 is the tightest that survived load
-                           # (29 crashed), 31 = one layer margin. Raise by 1-2 on "out of memory"
+n-cpu-moe = 40             # all expert layers in RAM, the MoE cache keeps the hot experts in VRAM
+moe-cache-mib = 6144       # on "out of memory": 512 less
 # MTP: +14% prose, +36% code vs none. ngram-mod drafts text that repeats the context (file edits, agents
 # re-emitting code): edits 212 vs 78 tok/s, prose/code unchanged (bench 2026-12-15)
 spec-type = "draft-mtp,ngram-mod"
@@ -69,26 +72,23 @@ effort_aliases = { auto = "off", min = "off", minimal = "off", low = "off", medi
 [models.qwen4-agent]
 description = "qwen4 for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
 inherits = "qwen4"
-# 2 slots share one 96k KV pool (unified). The second slot's compute buffers need VRAM: at 128k it took
-# n-cpu-moe 32 (-5% code) and still ran out of memory once the desktop used 2.4 GB. 32k of f16 KV = 1.3 GB,
-# so 96k keeps qwen4's split and speed: peak 13.1 GB under two concurrent 28k prompts, two at once 39 + 36
-# tok/s (2026-12-15). Clients should know the 96k limit (opencode: limit.context) so they compact in time.
+# 2 slots share one 96k KV pool (unified). Clients should know the 96k limit (opencode: limit.context) so they
+# compact in time.
 capabilities = { context = 98304 }
-args = { parallel = 2, kv-unified = true }
+args = { parallel = 2, kv-unified = true, moe-cache-mib = 5632 }
 
 [models.qwen4-long]
 description = "qwen4 with 256k context (documents, long agent sessions), ~11% slower"
 inherits = "qwen4"
 capabilities = { context = 262144 }
-# 37 is the tightest that survived load (34-36 failed), 38 = one layer margin. 57 prose / 65 code tok/s
-args = { n-cpu-moe = 38 }
+args = { moe-cache-mib = 3584, spec-draft-n-ubatch = 256 }
 
 [models.qwen4-q6]
 description = "qwen4 at UD-Q6_K_XL (52 GB): higher quality, slower (more experts in RAM)"
 inherits = "qwen4"
 source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q6_K_XL/*"] }
 files = ["UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf"]
-# untested: the pinned n-cpu-moe of qwen4 is probably too low for the bigger quant
+# untested
 
 [models.qwen4-vision]
 description = "qwen4 with image input"
@@ -96,6 +96,7 @@ inherits = "qwen4"
 source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q4_K_XL/*", "mmproj-BF16.gguf"] }
 mmproj = "mmproj-BF16.gguf"
 capabilities = { vision = true }
+args = { moe-cache-mib = 4608 }   # the image encoder needs about 1 GB
 
 # UNCENSORED: huihui-ai's abliterated Qwen4 (refusal direction removed), Q4_K_M single file, 36 GB.
 # Community build, not from Qwen. Not tuned: --fit chooses the split.
@@ -104,35 +105,24 @@ description = "Qwen4-35B-A3B abliterated (huihui-ai), Q4_K_M"
 provenance = "community"
 source = { hf = "prithivMLmods/Huihui-Qwen4-35B-A3B-abliterated-GGUF", include = ["*.Q4_K_M.gguf"] }
 files = ["Huihui-Qwen4-35B-A3B-abliterated.Q4_K_M.gguf"]
+build = "unsloth"
 family = "qwen4exp"        # known without the file, so check/dry-run apply the family sampling
 capabilities = { context = 65536, tools = true, reasoning = true, vision = false }
 args = { reasoning = "on" }
 
 # UNCENSORED alternative: abliterated Unsloth UD-Q4_K_M (Qwara), same split layout as the official UD quant,
-# so it starts from qwen4's tuned args. Its MTP head ships as a separate Q8_0 file, loaded as draft model.
+# so it starts from qwen4's tuned args. The MTP head is in the main file (41 layers), like in the official quant.
 [models.qwen4-abliterated-ud]
-description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M (no MTP, n-gram drafting)"
+description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M"
 inherits = "qwen4"
 provenance = "community"
-source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*", "mtp-*.gguf"] }
+source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*"] }
 files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
-draft = "mtp-Qwen4-35B-A3B-Q8_0-abliterated.gguf"   # used only with a draft-* spec-type (see below)
-# The separate MTP head does not fit: it brings its own draft context, out of VRAM at load (n-cpu-moe 31) or under
-# load (33); its experts on the CPU (spec-draft-cpu-moe) make it slower than no MTP. Without it the model needs
-# 1.7 GB less VRAM (bench 2026-12-15).
-# All 40 expert layers in RAM + a 6 GiB MoE cache for the hot experts in VRAM: prose 118, code 114, edit 241, prompt
-# 2424 tok/s at 128k, vs 54 / 53 / 208 / 2922 with 28 static layers and no cache. 102 tok/s after an 85k prompt, peak
-# 14.7 of 16.3 GB (desktop included). On "out of memory": moe-cache-mib 5120 (-3%). 256k fits with cache 2048 (84 tok/s).
-# Bench 2026-12-16, tune-context.sh.
-args = { spec-type = "ngram-mod", n-cpu-moe = 40, moe-cache-mib = 6144 }
 
 [models.qwen4-abliterated-agent]
 description = "qwen4-abliterated-ud for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
 inherits = "qwen4-abliterated-ud"
-# 2 slots share one unified 256k KV pool, so one long session plus subagents fit. All 40 expert layers are in RAM and
-# a 2 GiB MoE cache keeps the hot experts in VRAM: that beats static layer placement and pays for the bigger KV.
-# prose 82, code 82, edit 194, prompt 2206 tok/s; 75 tok/s after a 170k prompt; peak 15.1 of 16.3 GB (desktop included)
-# with 170k + 52k running at once; 6/6 graded prompts (tune-context.sh, 2026-12-16). Chosen over 160k / cache 4096
-# (about 105-110 tok/s): longer sessions matter more here. On "out of memory": moe-cache-mib 1536 (-8%), then 160k / 4096.
+# 2 slots share one unified 256k KV pool, so one long session plus subagents fit. No MTP: at 256k its draft context
+# takes VRAM from the cache, and after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17).
 capabilities = { context = 262144 }
-args = { parallel = 2, kv-unified = true, n-cpu-moe = 40, moe-cache-mib = 2048 }
+args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }

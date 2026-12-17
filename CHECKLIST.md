@@ -47,6 +47,7 @@ local-llm/
 - [ ] `kachelctl build`
   - Clones to `~/.local/src/llama.cpp` if needed and builds the commit pinned in `kachel.lock` into `~/.local/share/kachelctl/builds/<name>-<commit>/bin`, with the cmake flags from `harness.toml`: `GGML_CUDA=ON`, `CMAKE_CUDA_ARCHITECTURES=120` (the RTX 50xx architecture), `GGML_NATIVE=ON` (Zen 4 / AVX-512, which matters for the experts that run on the CPU).
 - [ ] Check: `kachelctl doctor` (driver, nvcc, GPU, build commit, the build sees the 5070 Ti).
+- Qwen4 uses the `unsloth` build: `kachelctl build --build unsloth` (`--update` for the newest release, `--ref <release tag>`).
 - Updating later: `kachelctl build --update` (newest master), `--ref b12345` (a tag or commit), `--pr <number>` (a pull request). The lock records the commit; roll back with `git checkout kachel.lock && kachelctl build` (old builds are reused, not recompiled). Scripts get the pinned binaries from `kachelctl bin`.
 
 ## 3. Download the model into ~/models
@@ -110,7 +111,7 @@ Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-mo
   - MTP (`spec-type = "draft-mtp"`): the model drafts tokens ahead with its built-in head; +9% prose, +21% code here.
   - Larger prompt batches (`ubatch-size = 2048`) send the CPU-held experts' weights to the GPU once per batch: prompt speed ×1.9.
   - `load-mode = "none"` (pinned RAM copy instead of mmap): prompt speed ×2.2.
-  - KV cache: keep f16 for Qwen4. Any quantized KV makes llama.cpp fall back from the fused sparse-attention path (`kachelctl quality --kld --set cache-type-k=q8_0 --set cache-type-v=q8_0` measures it).
+  - KV cache: q8_0 for Qwen4 (half the VRAM of f16, the rest goes to `moe-cache-mib`). Its KLD of 0.03 is the noise floor of this model, see [docs/tuning/qwen4.md](docs/tuning/qwen4.md), 2026-12-17.
   - CPU pinning to the V-cache CCD (CPUs 0–7 + SMT 16–23): `cpu-mask = "0xFF"`, `cpu-strict = 1`, `threads = 8`. Measured: no gain over 16 threads.
 - Optional (root): `sudo nvidia-smi -pm 1` (persistence mode) makes the GPU initialise faster at startup.
 

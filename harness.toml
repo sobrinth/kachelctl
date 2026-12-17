@@ -41,3 +41,16 @@ cmake = [
   "-DGGML_NATIVE=ON",                 # Zen 4 AVX-512 for the CPU-side experts
   "-DBUILD_SHARED_LIBS=OFF",          # binaries need only system libs, so per-commit dirs stay usable
 ]
+
+# Unsloth's fork: an upstream release plus >100 patches (Qwen4 decode kernels, MoE cache, prompt processing). Its
+# merged source exists only as a release asset, the git tags point elsewhere. `kachelctl build --build unsloth
+# [--ref <release tag> | --update]`. All qwen4 models use it (build = "unsloth" in models.toml); back: "stable".
+[builds.unsloth]
+releases = "unslothai/llama.cpp"
+cmake = [
+  "-DCMAKE_BUILD_TYPE=Release",
+  "-DGGML_CUDA=ON",
+  "-DCMAKE_CUDA_ARCHITECTURES=120",
+  "-DGGML_NATIVE=ON",
+  "-DBUILD_SHARED_LIBS=OFF",
+]

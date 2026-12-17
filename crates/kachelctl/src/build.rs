@@ -5,10 +5,11 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use backend::LlamaCpp;
-use backend::build::{self as llama_build, BUILD_INFO, BuildSpec, Git};
+use backend::build::{self as llama_build, BUILD_INFO, BuildSpec, Git, Source};
 use config::{Config, LlamaCppSettings, LockedBuild};
 use tracing::info;
 
+use crate::release::{self, Archive};
 use crate::{Error, Result};
 
 #[derive(Debug, clap::Args)]
@@ -16,10 +17,10 @@ pub struct BuildArgs {
     /// Build name from harness.toml [builds]
     #[arg(long, default_value = "stable", add = crate::complete::builds())]
     build: String,
-    /// Move the pin to the newest commit of llama_cpp.track (harness.toml)
+    /// Move the pin to the newest commit of llama_cpp.track (harness.toml), or to the newest release
     #[arg(long, conflicts_with_all = ["git_ref", "pr"])]
     update: bool,
-    /// Move the pin to a tag, branch or commit
+    /// Move the pin to a tag, branch or commit (builds with `releases`: a release tag)
     #[arg(long = "ref", value_name = "REV", conflicts_with = "pr")]
     git_ref: Option<String>,
     /// Move the pin to the head of a llama.cpp pull request
@@ -44,6 +45,155 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
             bin.display()
         )));
     }
+    let settings = &cfg.harness.llama_cpp;
+    let pin = match &build.releases {
+        Some(repo) => release_pin(cfg, repo, &args)?,
+        None => git_pin(cfg, &args)?,
+    };
+    let commit = pin.commit().to_owned();
+
+    let host = host_compiler(settings);
+    let flags = llama_build::effective_cmake_flags(&build.cmake, host.as_deref());
+    let out_dir = cfg.managed_dir(name, &commit);
+    let existing =
+        read_build_info(&out_dir).filter(|info| info.commit == commit && info.cmake_flags == flags);
+
+    let mut entry = match existing {
+        Some(info) if !args.force => {
+            info!("already built: {}", out_dir.display());
+            info
+        }
+        _ => {
+            let tools = llama_build::tool_versions(&settings.cuda_home, host.as_deref());
+            let entry = LockedBuild {
+                commit: commit.clone(),
+                from: pin.from().to_owned(),
+                archive: pin.archive().map(|a| a.url.clone()),
+                archive_sha256: pin.archive().map(|a| a.sha256.clone()),
+                cmake_flags: flags.clone(),
+                nvcc: tools.nvcc,
+                cuda: tools.cuda,
+                cxx: tools.cxx,
+                cmake: tools.cmake,
+                driver: crate::gpu::probe().ok().map(|gpu| gpu.driver),
+            };
+            let info_text = toml::to_string_pretty(&entry).map_err(config::Error::from)?;
+            let jobs = args
+                .jobs
+                .or_else(|| std::thread::available_parallelism().ok().map(usize::from))
+                .unwrap_or(4);
+            let work_dir = settings.builds_dir.join(".work").join(name);
+            info!("building `{name}` into {} ({jobs} jobs)", out_dir.display());
+            let tarball = work_dir.join(format!("{commit}.tar.gz"));
+            let source = match &pin {
+                Pin::Git { git, commit, .. } => Source::Git { git, commit },
+                Pin::Release(archive) => {
+                    info!("source {}", archive.url);
+                    crate::runtime()?.block_on(release::fetch(&archive.url, &archive.sha256, &tarball))?;
+                    Source::Archive(&tarball)
+                }
+            };
+            let started = Instant::now();
+            llama_build::build(&BuildSpec {
+                source,
+                work_dir: &work_dir,
+                out_dir: &out_dir,
+                cmake_flags: &flags,
+                cuda_home: &settings.cuda_home,
+                jobs,
+                info: &info_text,
+            })?;
+            info!("built in {:.0?}", started.elapsed());
+            entry
+        }
+    };
+    // The pin source may differ from the one recorded with an existing build (e.g. --ref to the same commit).
+    entry.from = pin.from().to_owned();
+
+    let version = LlamaCpp::new(out_dir.join("bin")).version()?;
+    if !version.matches(&commit) {
+        return Err(Error::Refused(format!(
+            "{} reports commit {:?}, expected {commit}",
+            out_dir.display(),
+            version.commit
+        )));
+    }
+
+    let mut lock = cfg.lock.clone();
+    let changed = lock.builds.get(name) != Some(&entry);
+    lock.builds.insert(name.to_owned(), entry);
+    if changed {
+        lock.save(&cfg.lock_path())?;
+        info!(
+            "pinned `{name}` at {} in {}",
+            &commit[..12.min(commit.len())],
+            cfg.lock_path().display()
+        );
+    } else {
+        info!("`{name}` is up to date with {}", config::LOCK_FILE);
+    }
+
+    // Validate the config against the (new) build.
+    let cfg = Config::load(&cfg.dir)?;
+    crate::check::check(&cfg, false)
+}
+
+/// The source a build is pinned to.
+enum Pin {
+    Git { git: Git, commit: String, from: String },
+    Release(Archive),
+}
+
+impl Pin {
+    fn commit(&self) -> &str {
+        match self {
+            Pin::Git { commit, .. } => commit,
+            Pin::Release(archive) => &archive.commit,
+        }
+    }
+
+    fn from(&self) -> &str {
+        match self {
+            Pin::Git { from, .. } => from,
+            Pin::Release(archive) => &archive.tag,
+        }
+    }
+
+    fn archive(&self) -> Option<&Archive> {
+        match self {
+            Pin::Git { .. } => None,
+            Pin::Release(archive) => Some(archive),
+        }
+    }
+}
+
+/// `--ref`/`--update`: ask GitHub. Otherwise the lock has everything (it never changes silently), and a build
+/// without a lock entry starts at the newest release.
+fn release_pin(cfg: &Config, repo: &str, args: &BuildArgs) -> Result<Pin> {
+    if args.pr.is_some() {
+        return Err(Error::Refused(format!(
+            "build `{}` comes from the releases of {repo}: use --ref <release tag> or --update",
+            args.build
+        )));
+    }
+    let locked = cfg.lock.builds.get(&args.build).and_then(|locked| {
+        Some(Archive {
+            tag: locked.from.clone(),
+            commit: locked.commit.clone(),
+            url: locked.archive.clone()?,
+            sha256: locked.archive_sha256.clone()?,
+        })
+    });
+    let archive = match locked {
+        Some(archive) if !args.update && args.git_ref.is_none() => archive,
+        _ => crate::runtime()?.block_on(release::find(repo, args.git_ref.as_deref()))?,
+    };
+    info!("{repo} {} ({})", archive.tag, archive.commit);
+    Ok(Pin::Release(archive))
+}
+
+fn git_pin(cfg: &Config, args: &BuildArgs) -> Result<Pin> {
+    let name = args.build.as_str();
     let settings = &cfg.harness.llama_cpp;
     let git = Git::ensure_clone(&settings.src, &settings.remote)?;
     let locked = cfg.lock.builds.get(name);
@@ -80,81 +230,7 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
         (git.head()?, "checkout".to_owned())
     };
     info!("llama.cpp {}", git.describe(&commit)?);
-
-    let host = host_compiler(settings);
-    let flags = llama_build::effective_cmake_flags(&build.cmake, host.as_deref());
-    let out_dir = cfg.managed_dir(name, &commit);
-    let existing =
-        read_build_info(&out_dir).filter(|info| info.commit == commit && info.cmake_flags == flags);
-
-    let mut entry = match existing {
-        Some(info) if !args.force => {
-            info!("already built: {}", out_dir.display());
-            info
-        }
-        _ => {
-            let tools = llama_build::tool_versions(&settings.cuda_home, host.as_deref());
-            let entry = LockedBuild {
-                commit: commit.clone(),
-                from: from.clone(),
-                cmake_flags: flags.clone(),
-                nvcc: tools.nvcc,
-                cuda: tools.cuda,
-                cxx: tools.cxx,
-                cmake: tools.cmake,
-                driver: crate::gpu::probe().ok().map(|gpu| gpu.driver),
-            };
-            let info_text = toml::to_string_pretty(&entry).map_err(config::Error::from)?;
-            let jobs = args
-                .jobs
-                .or_else(|| std::thread::available_parallelism().ok().map(usize::from))
-                .unwrap_or(4);
-            let work_dir = settings.builds_dir.join(".work").join(name);
-            info!("building `{name}` into {} ({jobs} jobs)", out_dir.display());
-            let started = Instant::now();
-            llama_build::build(&BuildSpec {
-                git: &git,
-                commit: &commit,
-                work_dir: &work_dir,
-                out_dir: &out_dir,
-                cmake_flags: &flags,
-                cuda_home: &settings.cuda_home,
-                jobs,
-                info: &info_text,
-            })?;
-            info!("built in {:.0?}", started.elapsed());
-            entry
-        }
-    };
-    // The pin source may differ from the one recorded with an existing build (e.g. --ref to the same commit).
-    entry.from = from;
-
-    let version = LlamaCpp::new(out_dir.join("bin")).version()?;
-    if !version.matches(&commit) {
-        return Err(Error::Refused(format!(
-            "{} reports commit {:?}, expected {commit}",
-            out_dir.display(),
-            version.commit
-        )));
-    }
-
-    let mut lock = cfg.lock.clone();
-    let changed = lock.builds.get(name) != Some(&entry);
-    lock.builds.insert(name.to_owned(), entry);
-    if changed {
-        lock.save(&cfg.lock_path())?;
-        info!(
-            "pinned `{name}` at {} in {}",
-            &commit[..12.min(commit.len())],
-            cfg.lock_path().display()
-        );
-    } else {
-        info!("`{name}` is up to date with {}", config::LOCK_FILE);
-    }
-
-    // Validate the config against the (new) build.
-    let cfg = Config::load(&cfg.dir)?;
-    crate::check::check(&cfg, false)
+    Ok(Pin::Git { git, commit, from })
 }
 
 /// The configured host compiler, else `$NVCC_CCBIN` (set by Arch's /etc/profile.d/cuda.sh).

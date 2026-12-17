@@ -88,6 +88,8 @@ The tool-call checks are part of the prompt suite (`kachelctl quality --prompts`
 
 ## Parallel requests
 
+> Numbers below are from before 2026-12-17 (f16 KV, no MoE cache). Current ones: [tuning log](tuning/qwen4.md).
+
 Extra slots need VRAM for their compute buffers; with the 128k f16 KV cache they only fit with more MoE layers on
 the CPU. Throughput is bound by the CPU-side experts, so slots share the speed rather than adding to it.
 

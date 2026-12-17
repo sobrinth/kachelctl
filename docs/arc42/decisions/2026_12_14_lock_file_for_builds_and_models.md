@@ -45,3 +45,8 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
 - 2026-12-15 (implemented for model files): `[files."<org>/<repo>/<path>"]` with `repo`, `revision` (commit),
   `size`, `sha256` and, for GGUFs with a chat template, `template_sha256`. Keyed by path below `models_dir` because
   variants share files. All files matching `source.include` are pinned (also shards not named in `files`).
+- 2026-12-17 (builds from release archives): a build with `releases = "owner/repo"` in `harness.toml` takes its source
+  from the release asset `llama.cpp-source-commit-<sha>.tar.gz` and adds `archive` (URL) and `archive_sha256` to its lock
+  entry; `from` is the release tag. Reason: Unsloth's fork publishes its merged tree only there, the commit is not in
+  git and the release tag points to another tree. The sha256 comes from the GitHub API when the pin moves and is checked
+  on every download. The archive stays in the work dir, but if the release is deleted a new machine cannot rebuild it.

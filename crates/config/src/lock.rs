@@ -58,6 +58,11 @@ pub struct LockedBuild {
     pub commit: String,
     /// What the commit was resolved from (`master`, a tag, `pr/123`, `checkout`).
     pub from: String,
+    /// Source archive, for builds made from a release instead of the git checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
     /// Effective cmake configure flags, including `CMAKE_CUDA_HOST_COMPILER`.
     pub cmake_flags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,6 +138,8 @@ mod tests {
             LockedBuild {
                 commit: "1c67757a4997c0942977c612328d8d9118549994".into(),
                 from: "checkout".into(),
+                archive: None,
+                archive_sha256: None,
                 cmake_flags: vec!["-DGGML_CUDA=ON".into()],
                 nvcc: Some("13.5.79".into()),
                 cuda: Some("13.5.1-1".into()),
@@ -178,6 +185,8 @@ mod location_tests {
             LockedBuild {
                 commit: "1c67757a4997c0942977c612328d8d9118549994".into(),
                 from: "master".into(),
+                archive: None,
+                archive_sha256: None,
                 cmake_flags: vec![],
                 nvcc: None,
                 cuda: None,

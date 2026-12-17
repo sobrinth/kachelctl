@@ -101,11 +101,21 @@ impl Git {
     }
 }
 
+/// Where the source tree comes from.
+#[derive(Debug, Clone, Copy)]
+pub enum Source<'a> {
+    Git {
+        git: &'a Git,
+        commit: &'a str,
+    },
+    /// A (verified) tar.gz with one top-level directory.
+    Archive(&'a Path),
+}
+
 /// Everything needed to build one commit.
 #[derive(Debug, Clone)]
 pub struct BuildSpec<'a> {
-    pub git: &'a Git,
-    pub commit: &'a str,
+    pub source: Source<'a>,
     /// Persistent work area of this build name (`src/`, `cmake/`).
     pub work_dir: &'a Path,
     /// Final per-commit output dir (`bin/`, `build-info.toml`).
@@ -134,7 +144,10 @@ pub fn build(spec: &BuildSpec<'_>) -> Result<()> {
     let src = spec.work_dir.join("src");
     let tree = spec.work_dir.join("cmake");
     fs::create_dir_all(spec.work_dir).map_err(io(format!("creating {}", spec.work_dir.display())))?;
-    spec.git.worktree_at(&src, spec.commit)?;
+    match spec.source {
+        Source::Git { git, commit } => git.worktree_at(&src, commit)?,
+        Source::Archive(archive) => extract(archive, &src)?,
+    }
 
     // Re-configure from scratch when the flags changed, so removed options don't linger in the cache.
     let flags_file = spec.work_dir.join("cmake-flags.txt");
@@ -166,6 +179,22 @@ pub fn build(spec: &BuildSpec<'_>) -> Result<()> {
     run_inherit(&mut compile, "cmake --build")?;
 
     install(&tree.join("bin"), spec.out_dir, spec.info)
+}
+
+/// Replaces `src` with the content of `archive`. `-m`: the files get the current time, otherwise make would take
+/// objects of an earlier archive for newer than the changed sources.
+fn extract(archive: &Path, src: &Path) -> Result<()> {
+    if src.exists() {
+        fs::remove_dir_all(src).map_err(io(format!("removing {}", src.display())))?;
+    }
+    fs::create_dir_all(src).map_err(io(format!("creating {}", src.display())))?;
+    let mut tar = Command::new("tar");
+    tar.arg("-xzmf")
+        .arg(archive)
+        .arg("-C")
+        .arg(src)
+        .arg("--strip-components=1");
+    run_inherit(&mut tar, "tar")
 }
 
 /// Copies the targets into `<out>/bin` via a temp dir, replacing an existing `out`.

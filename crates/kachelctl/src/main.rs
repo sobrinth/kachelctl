@@ -18,6 +18,7 @@ mod machine;
 mod prompts;
 mod pull;
 mod quality;
+mod release;
 mod run;
 mod serve;
 mod server;

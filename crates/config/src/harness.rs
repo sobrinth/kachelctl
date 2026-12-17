@@ -122,6 +122,9 @@ pub struct Build {
     /// cmake configure flags of a managed build (recorded in the lock).
     #[serde(default)]
     pub cmake: Vec<String>,
+    /// GitHub repo (`owner/name`) whose releases carry the source as an archive: a fork that does not publish its
+    /// merged tree in git. Unset: the build comes from the llama.cpp checkout.
+    pub releases: Option<String>,
     /// Unmanaged build: use the binaries in this directory as they are (not pinned, `build` refuses).
     pub bin: Option<PathBuf>,
 }

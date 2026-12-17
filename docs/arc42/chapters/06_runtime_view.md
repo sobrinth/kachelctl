@@ -78,7 +78,8 @@ default effort.
 
 1. Pick the commit: `--update` fetches and takes `origin/<llama_cpp.track>`; `--ref`/`--pr` fetch that ref or
    pull request; otherwise the locked commit (fetched if the checkout does not know it yet). Without a lock entry
-   the shared checkout's current `HEAD` is pinned (`from = "checkout"`).
+   the shared checkout's current `HEAD` is pinned (`from = "checkout"`). Builds with `releases` use a GitHub release
+   instead (`--ref <release tag>`, `--update` = newest) and build its source archive, checked against the locked sha256.
 2. If `<builds_dir>/<name>-<commit12>/build-info.toml` already records this commit with the same cmake flags,
    nothing is compiled (rollback = `git checkout kachel.lock` + `kachelctl build`). `--force` rebuilds.
 3. Otherwise move the build's own detached worktree (`<builds_dir>/.work/<name>/src`) to the commit, configure

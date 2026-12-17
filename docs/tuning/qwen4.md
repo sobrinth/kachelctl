@@ -4,6 +4,48 @@ Newest first. This file holds the conclusions. Since 2026-12-15 every measuremen
 [bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
+## 2026-12-17: Unsloth's llama.cpp fork, q8_0 KV, MTP and MoE cache for all qwen4 profiles
+
+Started as a look at what the Strata engine does for Qwen4. Its gains come from the same places: more experts in VRAM
+(compact KV, adaptive cache), MTP, and Qwen4-specific kernels. Unsloth's fork of llama.cpp has most of it, so the qwen4
+models now use `build = "unsloth"` (release b13171-mix-b01aa90, source archive pinned by sha256).
+
+Adopted profiles, `kachelctl bench`, 3 reps; "deep" is one load-gate run at temperature 1 (MTP makes it vary: ud gave
+140 to 177 in three runs with slightly different caches):
+
+| profile | ctx | moe-cache-mib | MTP | prose | code | edit | deep (prompt length) | peak VRAM |
+|---|---|---|---|---|---|---|---|---|
+| qwen4 | 128k | 6144 | yes | 193 | 202 | 345 | 147 (85k) | 15.4 GB |
+| qwen4-agent | 96k, 2 slots | 5632 | yes | 179 | 190 | 333 | 135 (64k) | 14.7 GB |
+| qwen4-long | 256k | 3584 | yes | 141 | 151 | 279 | 114 (170k) | 14.9 GB |
+| qwen4-vision | 128k | 4608 | yes | | | | 142 (85k) | 15.4 GB |
+| qwen4-abliterated-ud | 128k | 6144 | yes | 191 | 193 | 393 | 162 (85k) | 15.6 GB |
+| qwen4-abliterated-agent | 256k, 2 slots | 4608 | no | 131 | 125 | 307 | 105 (170k) | 15.0 GB |
+
+What each step gives (qwen4-abliterated-ud, 128k):
+
+| build | KV | MTP | cache | prose | code | edit | deep (85k) |
+|---|---|---|---|---|---|---|---|
+| stable | f16 | no | 6144 | 120 | 115 | 243 | 94 |
+| unsloth | f16 | no | 6144 | 151 | 145 | 352 | |
+| stable | q8_0 | no | 7680 | 125 | 120 | 257 | |
+| stable | q8_0 | yes | 6656 | 154 | 163 | 256 | 115 |
+| unsloth | q8_0 | no | 7680 | 156 | 151 | 398 | 111 |
+| unsloth | q8_0 | yes | 6656 | 206 | 212 | 418 | 177 |
+
+- **q8_0 KV is fine; the f16-only rule of 2026-12-15 was a misreading.** f16 KV with `ubatch-size = 512` instead of
+  2048, a change that loses nothing, gives KLD 0.0335 / same top 95.5% / PPL x1.0134 against the f16 reference; q8_0
+  gives 0.0321 / 95.6% / x1.0097. About 0.03 is this model's noise floor (small rounding changes flip expert and
+  sparse-attention picks). The unsloth build: 0.0311 with f16, 0.0310 with q8_0. Judge changes against such a harmless
+  perturbation, not against the control's 0.
+- **The abliterated UD file has the MTP head inside** (41 layers). The separate `mtp-*.gguf` was never needed.
+- Rejected: `moe-cache-cpu-share = 0.5` (-10%, PCIe 5 x16 uploads faster than the CPU computes); `kv-resident = 32768`
+  (+4% on short prompts, but 82 tok/s at 85k); `spec-draft-n-max = 3` (-11% prose); upstream master `ce045362e`
+  (+2-3%).
+- MTP at 256k needs `spec-draft-n-ubatch = 256`, its compute buffer (1.8 GB) does not fit otherwise.
+- Prompt suite 6/6 on qwen4 and qwen4-abliterated-agent; qwen4-vision describes a test image correctly.
+- Back to upstream: `build = "stable"` in models.toml. The args work on both builds.
+
 ## 2026-12-16: MoE cache for qwen4-abliterated-ud (1 slot, 128k: decode ×2.2)
 
 The agent profile's result applied to the single-slot profile: `MODEL=qwen4-abliterated-ud scripts/tune-context.sh`, 3
@@ -167,6 +209,8 @@ build 13314 (0.0324 / 95.6%). The fallback is still taken for quantized KV, so f
 1.0046 with KLD 0 is identical in every run: an offset of the stored reference, not a difference.)
 
 ## 2026-12-15: KV cache type, KL divergence (`scripts/kv-compare.sh`, 4 × 8k-token chunks of docs + C++)
+
+*The conclusion (f16 only) is superseded, see 2026-12-17: the 0.03 is the noise floor.*
 
 | run vs f16 reference | mean KLD | same top token | PPL ratio |
 |---|---|---|---|
