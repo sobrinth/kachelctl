@@ -56,6 +56,13 @@ request next to the running step and overflows it (2026-12-17, see below).
 
 `opencode run --auto "…"` runs one task non-interactively; `opencode` alone opens the TUI.
 
+### Claude Code
+
+`claude-local [claude args]` (fish function, in the dotfiles: `hosts/imandir/home/.config/fish/conf.d/local-llm.fish`)
+starts Claude Code against the running server. It reads model id and context size from `/v1/models`, points every model
+alias and subagents at it and sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS`. Tried with Claude Code 2.1.346 on
+qwen4-abliterated-agent: one file-read task, correct, 5 s (2026-12-17).
+
 ## opencode, tried (2026-12-15)
 
 On a scratch clone of this repo, `kachelctl start qwen4-agent`:
