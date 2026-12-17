@@ -49,13 +49,6 @@ revision = "987ba302abee8db97868336d394f06eb517776a1"
 size = 11520258240
 sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
 
-[files."Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF/mtp-Qwen4-35B-A3B-Q8_0-abliterated.gguf"]
-repo = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF"
-revision = "987ba302abee8db97868336d394f06eb517776a1"
-size = 2006805984
-sha256 = "dfd47b8cc330237eaf8b4dfe7c846c4235297ee3c8c42b4f2ef7e6eeff275c45"
-template_sha256 = "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78"
-
 [files."unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]
 repo = "unsloth/Qwen4-35B-A3B-GGUF"
 revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"

@@ -51,8 +51,8 @@ ubatch-size = 2048         # prompt speed x1.9 vs 512, generation unchanged (aut
 batch-size = 4096
 n-cpu-moe = 40             # all expert layers in RAM, the MoE cache keeps the hot experts in VRAM
 moe-cache-mib = 6144       # on "out of memory": 512 less
-# MTP: +14% prose, +36% code vs none. ngram-mod drafts text that repeats the context (file edits, agents
-# re-emitting code): edits 212 vs 78 tok/s, prose/code unchanged (bench 2026-12-15)
+# MTP: +32% prose, +41% code vs none (abliterated-ud, 2026-12-17). ngram-mod drafts text that repeats the context (file
+# edits, agents re-emitting code): edits 212 vs 78 tok/s, prose/code unchanged (2026-12-15, stable build)
 spec-type = "draft-mtp,ngram-mod"
 spec-draft-n-max = 2
 reasoning = "on"
@@ -78,17 +78,10 @@ capabilities = { context = 98304 }
 args = { parallel = 2, kv-unified = true, moe-cache-mib = 5632 }
 
 [models.qwen4-long]
-description = "qwen4 with 256k context (documents, long agent sessions), ~11% slower"
+description = "qwen4 with 256k context (long documents), ~27% slower"
 inherits = "qwen4"
 capabilities = { context = 262144 }
 args = { moe-cache-mib = 3584, spec-draft-n-ubatch = 256 }
-
-[models.qwen4-q6]
-description = "qwen4 at UD-Q6_K_XL (52 GB): higher quality, slower (more experts in RAM)"
-inherits = "qwen4"
-source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q6_K_XL/*"] }
-files = ["UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf"]
-# untested
 
 [models.qwen4-vision]
 description = "qwen4 with image input"
@@ -98,20 +91,8 @@ mmproj = "mmproj-BF16.gguf"
 capabilities = { vision = true }
 args = { moe-cache-mib = 4608 }   # the image encoder needs about 1 GB
 
-# UNCENSORED: huihui-ai's abliterated Qwen4 (refusal direction removed), Q4_K_M single file, 36 GB.
-# Community build, not from Qwen. Not tuned: --fit chooses the split.
-[models.qwen4-abliterated]
-description = "Qwen4-35B-A3B abliterated (huihui-ai), Q4_K_M"
-provenance = "community"
-source = { hf = "prithivMLmods/Huihui-Qwen4-35B-A3B-abliterated-GGUF", include = ["*.Q4_K_M.gguf"] }
-files = ["Huihui-Qwen4-35B-A3B-abliterated.Q4_K_M.gguf"]
-build = "unsloth"
-family = "qwen4exp"        # known without the file, so check/dry-run apply the family sampling
-capabilities = { context = 65536, tools = true, reasoning = true, vision = false }
-args = { reasoning = "on" }
-
-# UNCENSORED alternative: abliterated Unsloth UD-Q4_K_M (Qwara), same split layout as the official UD quant,
-# so it starts from qwen4's tuned args. The MTP head is in the main file (41 layers), like in the official quant.
+# UNCENSORED: abliterated Unsloth UD-Q4_K_M (Qwara), community build, not from Qwen. Same split layout as the official
+# UD quant, so it uses qwen4's tuned args. The MTP head is in the main file (41 layers), like in the official quant.
 [models.qwen4-abliterated-ud]
 description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M"
 inherits = "qwen4"

@@ -22,7 +22,7 @@ kachelctl stop                   # when done (idle sleep frees the GPU after 15 
 | reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
 
 `qwen4` (one slot, 128k) works too; with it, a second request waits for the first one (opencode runs title
-generation and subagents next to the main loop). Single-request speed is the same.
+generation and subagents next to the main loop). For sessions beyond 96k: `qwen4-abliterated-agent` (256k, 2 slots).
 
 ### opencode
 
@@ -88,23 +88,17 @@ The tool-call checks are part of the prompt suite (`kachelctl quality --prompts`
 
 ## Parallel requests
 
-> Numbers below are from before 2026-12-17 (f16 KV, no MoE cache). Current ones: [tuning log](tuning/qwen4.md).
+Slots share the speed rather than adding to it, and their KV and compute buffers take VRAM from the MoE cache.
+Measured 2026-12-17 (Unsloth build, q8_0 KV, MoE cache):
 
-Extra slots need VRAM for their compute buffers; with the 128k f16 KV cache they only fit with more MoE layers on
-the CPU. Throughput is bound by the CPU-side experts, so slots share the speed rather than adding to it.
-
-| setup | 1 request (prose / code / edit tok/s, prompt) | concurrent | peak VRAM |
+| profile | 1 request (prose / code / edit tok/s, prompt) | two at once | peak VRAM |
 |---|---|---|---|
-| `qwen4`: 1 slot, 128k, n-cpu-moe 31 | 61 / 72 / 212, 2549 | second request waits | 13.5 GB |
-| 2 slots, 128k, n-cpu-moe 31 | out of VRAM under concurrent load | | |
-| 2 slots, 128k, n-cpu-moe 32 | 59 / 69 / 208, 2390 | 2 × 37 tok/s | 13.9 GB: crashed once the desktop used 2.4 GB |
-| **`qwen4-agent`: 2 slots, 96k, n-cpu-moe 31** | 63 tok/s prose | 39 + 36 tok/s | 13.1 GB |
-| 4 slots, 128k, n-cpu-moe 35 | 54 tok/s single | 4 × 20 = 74 tok/s | 13.9 GB |
-| `qwen4-abliterated-agent`: 2 slots, 256k, n-cpu-moe 40 + 2 GiB MoE expert cache (uncensored) | 82 / 82 / 194, 2206 | 170k + 52k sessions: 18 + 46 tok/s while the second prompt is read | 15.1 GB (desktop included) |
+| `qwen4`: 1 slot, 128k | 193 / 202 / 345, 2293 | second request waits | 15.4 GB |
+| `qwen4-agent`: 2 slots, 96k | 179 / 190 / 333, 2212 | 64k + 20k sessions: 135 + 74 tok/s | 14.7 GB |
+| `qwen4-abliterated-agent`: 2 slots, 256k (uncensored) | 131 / 125 / 307, 2342 | 170k + 52k sessions: 105 + 68 tok/s | 15.0 GB |
 
-f16 KV costs 1.3 GB per 32k tokens, about two MoE layers' worth, so a smaller context is the cheaper way to make
-room than moving experts to the CPU. Two slots share one 96k KV pool (`kv-unified`): one long session plus short
-side requests fit, two sessions both near 96k do not.
+The two slots share one KV pool (`kv-unified`): one long session plus short side requests fit, two sessions both near
+the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md).
 
 ## Not tested
 

@@ -60,10 +60,10 @@ local-llm/
   |---|---|---|
   | `qwen4` | 36.2 GB | **default**: best balance, thinking on (effort low), 128k context |
   | `qwen4-fast` | (same files) | thinking off, answers immediately |
-  | `qwen4-long` | (same files) | 256k context, ~11% slower |
-  | `qwen4-q6` | 52.2 GB | best quality; more experts in RAM, so slower |
+  | `qwen4-agent` | (same files) | agent harnesses: 2 parallel requests, 96k context |
+  | `qwen4-long` | (same files) | 256k context, ~27% slower |
   | `qwen4-vision` | +0.9 GB | adds image input |
-  | `qwen4-abliterated(-ud)` | ~36 GB | uncensored, see section 6 |
+  | `qwen4-abliterated-ud`, `-agent` | ~35 GB | uncensored, see section 6 |
 
 - Any other GGUF: add an entry to `models.toml` (section 7), then `kachelctl pull <id>`.
 - Look inside a model: `kachelctl inspect qwen4` (architecture, layers, experts, native context, chat template, recommended sampling, license).
@@ -108,7 +108,7 @@ Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-mo
 - [ ] Try a setting for one start without editing anything: `kachelctl serve --set n-cpu-moe=28`, `--set n-cpu-moe=` (back to `--fit`), `--set ctx-size=65536`, `--set cache-type-k=q8_0`. Then measure with `kachelctl ask "..."` (same prompt each time) and `kachelctl status`.
 - [ ] The split: `kachelctl bench qwen4 --sweep n-cpu-moe=,28..34:2` (the empty value is `--fit`). Too few CPU layers fail with out-of-memory; that is expected. Prompt batch: `--sweep ubatch-size=512,2048,4096`; threads: `--sweep threads=8,16`; context: `--sweep ctx-size=131072,262144 --sweep n-cpu-moe=31..39:2`.
 - Things worth knowing (details and numbers in docs/tuning):
-  - MTP (`spec-type = "draft-mtp"`): the model drafts tokens ahead with its built-in head; +9% prose, +21% code here.
+  - MTP (`spec-type = "draft-mtp"`): the model drafts tokens ahead with its built-in head; +32% prose, +41% code here.
   - Larger prompt batches (`ubatch-size = 2048`) send the CPU-held experts' weights to the GPU once per batch: prompt speed ×1.9.
   - `load-mode = "none"` (pinned RAM copy instead of mmap): prompt speed ×2.2.
   - KV cache: q8_0 for Qwen4 (half the VRAM of f16, the rest goes to `moe-cache-mib`). Its KLD of 0.03 is the noise floor of this model, see [docs/tuning/qwen4.md](docs/tuning/qwen4.md), 2026-12-17.
@@ -119,9 +119,8 @@ Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-mo
 
 Qwen4 comes with safety tuning. **Abliterated** models are community builds in which the "refusal direction" has been removed from the weights. They answer instead of refusing, with mostly the same intelligence (usually a little lower in benchmarks). They are not from Qwen, have no shared provenance, and can be more prone to errors. Use them for your own use and stay within the law.
 
-- [ ] `kachelctl pull qwen4-abliterated`: **huihui-ai**'s abliteration (the best-known author of abliterated models), GGUF by prithivMLmods, `Q4_K_M` as a single 36 GB file. Start with `kachelctl serve qwen4-abliterated`.
-- [ ] Alternative (tested, 2026-12-15): `kachelctl pull qwen4-abliterated-ud`, an abliterated Unsloth UD-Q4_K_M (Qwara) on qwen4's settings. Its separate MTP head does not fit in VRAM, so it runs without MTP; with all experts in RAM behind a 6 GiB MoE cache (2026-12-16): prose 118, code 114, prompt 2424 tok/s (qwen4: 61 / 72 / 2549). Prompt suite and tool calls pass like qwen4; German answers occasionally contain a stray Chinese token (1 of 5 at temperature 1).
-- [ ] Re-check the split (`kachelctl bench qwen4-abliterated --sweep n-cpu-moe=29..33`), because it can differ slightly between builds.
+- [ ] `kachelctl pull qwen4-abliterated-ud`: an abliterated Unsloth UD-Q4_K_M (Qwara) on qwen4's settings, MTP included, about the same speed as `qwen4`. Prompt suite and tool calls pass like qwen4; German answers occasionally contain a stray Chinese token (1 of 5 at temperature 1).
+- `qwen4-abliterated-agent` (same files): 256k context and 2 parallel requests for agent harnesses.
 - Other abliterated Qwen4 GGUFs on Hugging Face: orcarouter, satellitedown ("Heretic"), dmognie ("OBLITERATED"), Tvene88, Abiray. Search HF for `Qwen4-35B-A3B abliterated GGUF`. Before downloading, check that the repo comes from a known uploader.
 - Often you don't need an abliterated model: with the normal model, a clear system prompt that sets the role/fiction (`kachelctl ask -s "..."`, or in the web UI settings) is enough for most creative and technical requests.
 
