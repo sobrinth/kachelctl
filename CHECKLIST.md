@@ -117,7 +117,7 @@ Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-mo
 
 Qwen4 comes with safety tuning. **Abliterated** models are community builds in which the "refusal direction" has been removed from the weights. They answer instead of refusing, with mostly the same intelligence (usually a little lower in benchmarks). They are not from Qwen, have no shared provenance, and can be more prone to errors. Use them for your own use and stay within the law.
 
-- [ ] `kachelctl pull qwen4-abliterated-ud`: an abliterated Unsloth UD-Q4_K_M (Qwara) on qwen4's settings, MTP included, about the same speed as `qwen4`. Prompt suite and tool calls pass like qwen4; German answers occasionally contain a stray Chinese token (1 of 5 at temperature 1).
+- [ ] `kachelctl pull qwen4-abliterated-ud`: an abliterated Unsloth UD-Q4_K_M (Qwara) with 256k context and MTP, about 27% slower than `qwen4` (128k). Prompt suite and tool calls pass like qwen4; German answers occasionally contain a stray Chinese token (1 of 5 at temperature 1).
 - `qwen4-abliterated-agent` (same files): 256k context and 2 parallel requests for agent harnesses.
 - Other abliterated Qwen4 GGUFs on Hugging Face: orcarouter, satellitedown ("Heretic"), dmognie ("OBLITERATED"), Tvene88, Abiray. Search HF for `Qwen4-35B-A3B abliterated GGUF`. Before downloading, check that the repo comes from a known uploader.
 - Often you don't need an abliterated model: with the normal model, a clear system prompt that sets the role/fiction (`kachelctl ask -s "..."`, or in the web UI settings) is enough for most creative and technical requests.

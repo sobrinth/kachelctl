@@ -79,15 +79,19 @@ args = { moe-cache-mib = 4608 }   # the image encoder needs about 1 GB
 # UNCENSORED: abliterated Unsloth UD-Q4_K_M (Qwara), community build, not from Qwen. Same split layout as the official
 # UD quant, so it uses qwen4's tuned args. The MTP head is in the main file (41 layers), like in the official quant.
 [models.qwen4-abliterated-ud]
-description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M"
+description = "Qwen4-35B-A3B abliterated, Unsloth UD-Q4_K_M, 256k context (chat, long stories)"
 inherits = "qwen4"
 provenance = "community"
 source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*"] }
 files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
+capabilities = { context = 262144 }
+# 1 slot with MTP. Same args on the official quant: prose 141, code 151 tok/s, 114 after a 170k prompt, peak 14.9 GB
+# (2026-12-17). At 128k with cache 6144: 191 / 193. The MTP compute buffer fits at 256k only with draft ubatch 256.
+args = { moe-cache-mib = 3584, spec-draft-n-ubatch = 256 }
 
 [models.qwen4-abliterated-agent]
-description = "qwen4-abliterated-ud with 256k context for agent harnesses and long documents: 2 parallel requests"
-inherits = "qwen4-abliterated-ud"
-# same layout as qwen4-agent: keep both in sync
-capabilities = { context = 262144 }
-args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }
+description = "qwen4-agent with the abliterated model: 256k context, 2 parallel requests"
+inherits = "qwen4-agent"
+provenance = "community"
+source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*"] }
+files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
