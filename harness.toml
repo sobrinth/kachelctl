@@ -8,7 +8,9 @@ default_model = "qwen4-abliterated-agent"   # `kachelctl serve` without a model
 host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
 port = 8642                      # ADR default port
 # api_key_file = "~/.config/kachelctl/api-keys"   # one key per line, never in this repo
-fit_target_mib = 1536            # VRAM --fit leaves free (desktop and browser grow)
+fit_target_mib = 2048            # VRAM --fit leaves free (desktop and browser grow; a 2.4 GB desktop
+                                 # once OOMed a tight fit). Only models without n-cpu-moe/cpu-moe use it:
+                                 # those pin the split (fit off), so this is headroom for future models.
 health_timeout_secs = 900        # a cold load of a 36 GB model takes minutes
 shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
 slots = true                     # serve: --slot-save-path for `kachelctl slot` (~/.local/state/kachelctl/slots)

@@ -1,6 +1,6 @@
 //! `kachelctl check`: validate the config against the llama.cpp builds and the model store.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -134,24 +134,52 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
         );
     }
 
-    // Shared layers are checked once, against the default build (or any usable one).
-    let shared = flags.get("stable").or_else(|| flags.values().next());
-    check_args(&mut findings, None, "harness.toml args", &harness.args, shared);
-    check_args(
-        &mut findings,
-        None,
-        "[defaults.args]",
-        &cfg.registry.defaults.args,
-        shared,
-    );
-    for (family, layer) in &cfg.registry.families {
+    // Shared layers run for every model, so they are validated against every build the models use:
+    // a fork can know fewer flags than upstream ("stable" would hide that).
+    let mut used_builds: BTreeSet<String> = BTreeSet::new();
+    for (id, _) in &cfg.registry.models {
+        if let Ok(model) = cfg.model(id) {
+            used_builds.insert(model.build.clone());
+        }
+    }
+    let checks: Vec<(String, &KnownFlags)> = if used_builds.is_empty() {
+        let any = flags.get("stable").or_else(|| flags.values().next());
+        any.map(|f| vec![("any".to_owned(), f)]).unwrap_or_default()
+    } else {
+        used_builds
+            .iter()
+            .filter_map(|name| flags.get(name.as_str()).map(|f| (name.clone(), f)))
+            .collect()
+    };
+    for (build, known) in &checks {
+        let tag = if checks.len() > 1 {
+            format!(" (build `{build}`)")
+        } else {
+            String::new()
+        };
         check_args(
             &mut findings,
             None,
-            &format!("[families.{family}.args]"),
-            &layer.args,
-            shared,
+            &format!("harness.toml args{tag}"),
+            &harness.args,
+            Some(known),
         );
+        check_args(
+            &mut findings,
+            None,
+            &format!("[defaults.args]{tag}"),
+            &cfg.registry.defaults.args,
+            Some(known),
+        );
+        for (family, layer) in &cfg.registry.families {
+            check_args(
+                &mut findings,
+                None,
+                &format!("[families.{family}.args]{tag}"),
+                &layer.args,
+                Some(known),
+            );
+        }
     }
 
     for (id, entry) in &cfg.registry.models {
