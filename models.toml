@@ -64,7 +64,8 @@ description = "qwen4 with 256k context for agent harnesses and long documents: 2
 inherits = "qwen4"
 # 2 slots share one unified 256k KV pool, so one long session plus subagents fit. Clients should know the limit
 # (opencode: limit.context) so they compact in time. No MTP: at 256k its draft context takes VRAM from the cache, and
-# after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17). Measured on qwen4-abliterated-agent, same layout.
+# after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17). Peak 14.9 GB with
+# 170k + 52k running at once.
 capabilities = { context = 262144 }
 args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }
 
@@ -85,7 +86,7 @@ provenance = "community"
 source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-Q4_K_M*"] }
 files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
 capabilities = { context = 262144 }
-# 1 slot with MTP. Same args on the official quant: prose 141, code 151 tok/s, 114 after a 170k prompt, peak 14.9 GB
+# 1 slot with MTP: prose 141, code 143 tok/s, 117 after a 235k prompt, peak 14.9 GB
 # (2026-12-17). At 128k with cache 6144: 191 / 193. The MTP compute buffer fits at 256k only with draft ubatch 256.
 args = { moe-cache-mib = 3584, spec-draft-n-ubatch = 256 }
 

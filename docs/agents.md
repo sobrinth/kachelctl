@@ -94,9 +94,8 @@ Measured 2026-12-17 (Unsloth build, q8_0 KV, MoE cache):
 | profile | 1 request (prose / code / edit tok/s, prompt) | two at once | peak VRAM |
 |---|---|---|---|
 | `qwen4`: 1 slot, 128k | 193 / 202 / 345, 2293 | second request waits | 15.4 GB |
+| `qwen4-agent`: 2 slots, 256k | 129 / 122 / 287, 2260 | 170k + 52k sessions: 101 + 70 tok/s | 14.9 GB |
 | `qwen4-abliterated-agent`: 2 slots, 256k (uncensored) | 131 / 125 / 307, 2342 | 170k + 52k sessions: 105 + 68 tok/s | 15.0 GB |
-
-`qwen4-agent` has the same layout since 2026-12-17 (not measured separately yet; before: 96k with MTP, 179 / 190 / 333).
 
 The two slots share one KV pool (`kv-unified`): one long session plus short side requests fit, two sessions both near
 the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md).
