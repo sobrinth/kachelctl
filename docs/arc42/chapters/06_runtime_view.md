@@ -33,7 +33,7 @@ llama-server then:
 
 - starts one child llama-server per model on an internal port when a request names that model (`"model": "qwen4"`);
 - unloads least recently used idle models when `--models-max` or `--models-memory-margin` require it;
-- treats `qwen4` and `qwen4-fast` as **different processes**. Switching between them is a full reload, so variants
+- treats `qwen4` and `qwen4-agent` as **different processes**. Switching between them is a full reload, so variants
   that differ only in sampling or thinking are better used as per-request parameters
   (`chat_template_kwargs.enable_thinking`, `reasoning_effort`, `temperature`).
 

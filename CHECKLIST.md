@@ -59,9 +59,7 @@ local-llm/
   | model | size | when |
   |---|---|---|
   | `qwen4` | 36.2 GB | **default**: best balance, thinking on (effort low), 128k context |
-  | `qwen4-fast` | (same files) | thinking off, answers immediately |
-  | `qwen4-agent` | (same files) | agent harnesses: 2 parallel requests, 96k context |
-  | `qwen4-long` | (same files) | 256k context, ~27% slower |
+  | `qwen4-agent` | (same files) | agent harnesses and long documents: 256k context, 2 parallel requests |
   | `qwen4-vision` | +0.9 GB | adds image input |
   | `qwen4-abliterated-ud`, `-agent` | ~35 GB | uncensored, see section 6 |
 
@@ -76,8 +74,8 @@ local-llm/
 - [ ] Quick test from a second terminal: `kachelctl ask "Write a haiku about VRAM"`. It prints the thinking (dimmed), the answer, tokens per second and how many MTP drafts were accepted.
 - [ ] `kachelctl status`: model, context, speeds so far, VRAM.
 - API for other tools: OpenAI-compatible at `http://127.0.0.1:8642/v1`, model name = the model id, any API key.
-- Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-fast"`, `kachelctl ask -m qwen4-fast`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
-- Terminal chat without a server: `kachelctl run qwen4-fast` (llama-cli with the same settings).
+- Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-agent"`, `kachelctl ask -m qwen4-agent`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
+- Terminal chat without a server: `kachelctl run qwen4` (llama-cli with the same settings).
 - Server in the background: `kachelctl start [model]` (returns once loaded), `kachelctl stop`, `kachelctl logs -f`. With idle sleep it can simply keep running.
 - SillyTavern (outside this repo): `~/.local/share/sillytavern` (git clone of the `release` branch, 127.0.0.1:8643, next to kachelctl's 8642 for the same reason: no common default port), user unit `systemctl --user start|stop sillytavern`. Connection: Chat Completion → Custom (OpenAI-compatible) `http://127.0.0.1:8642/v1`, function calling on. Web search: Extension-WebSearch (in `data/default-user/extensions`) with source SearXNG = docker container `searxng` on 127.0.0.1:8644 (config `~/.local/share/searxng/settings.yml`, owned by the container user: edit with `docker exec searxng vi /etc/searxng/settings.yml`; JSON format enabled). Update: `git pull` + `npm install --omit=dev` in the ST dir, `docker pull searxng/searxng` + recreate the container.
 - Agent harness (opencode, Hermes, …): `kachelctl start qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
@@ -143,7 +141,7 @@ Qwen4 comes with safety tuning. **Abliterated** models are community builds in w
 
 Server defaults come from `models.toml`. **Clients can override them per request**: the web UI has its own sampling settings (⚙), and so do OpenWebUI, IDE plugins and others. If you change `models.toml` and nothing happens, check the client first.
 
-| arg | thinking (`qwen4`) | no thinking (`qwen4-fast`) | effect |
+| arg | thinking (`qwen4`) | no thinking (per request) | effect |
 |---|---|---|---|
 | `temp` | 1.0 | 0.7 | randomness. Lower (0.3–0.6) for code, facts and extraction; higher for creative writing |
 | `top-p` | 0.95 | 0.8 | only sample from the most likely tokens that together make up this probability |
@@ -155,11 +153,11 @@ Server defaults come from `models.toml`. **Clients can override them per request
 These are the values recommended by Unsloth/Qwen. Change one value at a time.
 
 **Thinking:**
-- [ ] `reasoning = "on"/"off"`: `qwen4` thinks first (better for maths, code and planning); `qwen4-fast` answers immediately.
+- [ ] `reasoning = "on"/"off"`: `qwen4` thinks first (better for maths, code and planning); `kachelctl ask --think off` (API: `reasoning_effort: "none"`) answers immediately.
   Per request: `kachelctl ask --think off "..."` (API: `"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": null}`; Qwen4's template rejects thinking off together with an effort level).
 - [ ] `reasoning-effort = "low"|"high"|"xhigh"`: how much it thinks (`high` is the template default; `qwen4` uses `low`). Per request: `kachelctl ask --effort high "..."`.
 - [ ] `reasoning-budget = 2048`: a hard limit on thinking tokens, if it thinks for too long on simple questions.
-- Thinking off with sampling meant for thinking (temp 1.0) occasionally runs away; use `qwen4-fast` (or `--temp 0.7 --top-p 0.8`) for that.
+- Thinking off with sampling meant for thinking (temp 1.0) occasionally runs away; use `--temp 0.7 --top-p 0.8` for that.
 
 **Workflow for tuning:**
 - [ ] Gather 3–5 prompts that are typical for you (code question, writing, factual question, a long document).

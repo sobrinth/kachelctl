@@ -6,7 +6,7 @@ use the local server. Measured on 2026-12-15, llama.cpp `fdbe49388`, Qwen4-35B-A
 ## Start
 
 ```sh
-kachelctl start qwen4-agent      # background; 2 parallel requests, 96k context shared between them
+kachelctl start qwen4-agent      # background; 2 parallel requests, 256k context shared between them
 kachelctl stop                   # when done (idle sleep frees the GPU after 15 min anyway)
 ```
 
@@ -16,13 +16,13 @@ kachelctl stop                   # when done (idle sleep frees the GPU after 15 
 | Anthropic base URL | `http://127.0.0.1:8642` (`/v1/messages`) |
 | API key | any string (a key is only checked if `server.api_key_file` is set) |
 | model name | anything works on a single-model server; use the id (`qwen4-agent`) so the router (`serve --router`) can pick the model |
-| context window | 98304 tokens, shared by both slots (tell the client, so it compacts in time) |
+| context window | 262144 tokens, shared by both slots (tell the client, so it compacts in time) |
 | tool calls | yes, also several in one response (`parallel_tool_calls`) |
 | reasoning | returned separately (`reasoning_content`, Anthropic `thinking` blocks); sending it back is optional |
 | reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
 
 `qwen4` (one slot, 128k) works too; with it, a second request waits for the first one (opencode runs title
-generation and subagents next to the main loop). For sessions beyond 96k: `qwen4-abliterated-agent` (256k, 2 slots).
+generation and subagents next to the main loop).
 
 ### opencode
 
@@ -41,7 +41,7 @@ generation and subagents next to the main loop). For sessions beyond 96k: `qwen4
           "name": "Qwen4 35B-A3B (local)",
           "tool_call": true,
           "reasoning": true,
-          "limit": { "context": 98304, "output": 32768 }
+          "limit": { "context": 262144, "output": 32768 }
         }
       }
     }
@@ -64,7 +64,7 @@ On a scratch clone of this repo, `kachelctl start qwen4-agent`:
 Over both tasks the server reused 248k of 268k prompt tokens from the cache.
 
 The first attempt crashed the server: CUDA out of memory on the first request (cuBLAS workspace), because the
-desktop had grown to 2.4 GB VRAM and qwen4-agent at 128k peaked at 13.9 GB. Hence 96k (below), and
+desktop had grown to 2.4 GB VRAM and qwen4-agent at 128k peaked at 13.9 GB. Hence 96k at the time (256k since 2026-12-17), and
 `kachelctl start` now restarts a crashed server (at most 3 times in 10 minutes).
 
 ## What was tested
@@ -79,7 +79,7 @@ offer) against this repository, with a 26 KB system prompt, streamed like openco
 | prompt cache in a tool loop | each step reprocesses only the new tool output (e.g. 229 new / 11029 cached tokens, 0.4 s), also when the client does not send reasoning back |
 | long sessions | prompt processing ~2700 tok/s and generation 55-65 tok/s up to 100k tokens; a cold 100k-token session takes ~37 s |
 | reasoning effort from the client | the Qwen4 template only knows low / high / xhigh / off and failed every request with `medium`, `minimal` or `max` (HTTP 400, OpenAI and Anthropic API); fixed with `effort_aliases` |
-| thinking-off profile + effort from the client | `qwen4-fast` failed any request carrying an effort (HTTP 500); its aliases map every level to off |
+| thinking-off profile + effort from the client | a thinking-off profile (`qwen4-fast`, removed 2026-12-17) failed any request carrying an effort (HTTP 500); its aliases map every level to off |
 | health checks vs idle sleep | `/health`, `/v1/models`, `/props`, `/metrics` do not keep the server awake; `/slots` does (so `kachelctl status` no longer reads it) |
 | parallel requests | see below |
 
@@ -94,8 +94,9 @@ Measured 2026-12-17 (Unsloth build, q8_0 KV, MoE cache):
 | profile | 1 request (prose / code / edit tok/s, prompt) | two at once | peak VRAM |
 |---|---|---|---|
 | `qwen4`: 1 slot, 128k | 193 / 202 / 345, 2293 | second request waits | 15.4 GB |
-| `qwen4-agent`: 2 slots, 96k | 179 / 190 / 333, 2212 | 64k + 20k sessions: 135 + 74 tok/s | 14.7 GB |
 | `qwen4-abliterated-agent`: 2 slots, 256k (uncensored) | 131 / 125 / 307, 2342 | 170k + 52k sessions: 105 + 68 tok/s | 15.0 GB |
+
+`qwen4-agent` has the same layout since 2026-12-17 (not measured separately yet; before: 96k with MTP, 179 / 190 / 333).
 
 The two slots share one KV pool (`kv-unified`): one long session plus short side requests fit, two sessions both near
 the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md).
@@ -104,4 +105,4 @@ the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md)
 
 - Thinking level for agent quality: `low` keeps steps fast (most steps think < 100 characters). Whether `high` plans
   better on real tasks needs real tasks; a harness can send `reasoning_effort: "high"` per request.
-- Hermes; long interactive opencode sessions (compaction at the 96k limit).
+- Hermes; long interactive opencode sessions (compaction at the context limit).

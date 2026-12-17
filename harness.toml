@@ -16,7 +16,7 @@ slots = true                     # serve: --slot-save-path for `kachelctl slot` 
 [router]                         # kachelctl serve --router
 models_max = 1                   # one 35B at a time: switching models unloads the last one (LRU)
 # memory_margin_mib = 1536       # also unload until a new model fits with this much VRAM free
-# models = ["qwen4", "qwen4-fast"]   # default: every model whose files are downloaded
+# models = ["qwen4", "qwen4-agent"]   # default: every model whose files are downloaded
 
 # Machine-wide llama.cpp args, the lowest layer (models.toml [defaults.args] overrides them).
 [args]

@@ -38,9 +38,10 @@ build = "stable"
 capabilities = { context = 65536, tools = true, reasoning = true, vision = false }
 args = { ctx-size = 65536, lazy-mode = "on", reasoning = "on" }
 
-[models.qwen4-fast]
+[models.qwen4-agent]
 inherits = "qwen4"
-args = { reasoning = "off", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
+capabilities = { context = 262144 }
+args = { parallel = 2, kv-unified = true }
 ```
 
 ## Flag validation

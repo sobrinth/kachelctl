@@ -44,6 +44,8 @@ What each step gives (qwen4-abliterated-ud, 128k):
   (+2-3%).
 - MTP at 256k needs `spec-draft-n-ubatch = 256`, its compute buffer (1.8 GB) does not fit otherwise.
 - Prompt suite 6/6 on qwen4 and qwen4-abliterated-agent; qwen4-vision describes a test image correctly.
+- Later the same day: `qwen4-fast` and `qwen4-long` removed, `qwen4-agent` changed to the layout of
+  qwen4-abliterated-agent (256k, no MTP, cache 4608), so its row above is the old 96k profile.
 - Back to upstream: `build = "stable"` in models.toml. The args work on both builds.
 
 ## 2026-12-16: MoE cache for qwen4-abliterated-ud (1 slot, 128k: decode ×2.2)

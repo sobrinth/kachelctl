@@ -32,7 +32,7 @@ repeat-penalty = 1.0
 description = "Qwen4-35B-A3B, Unsloth UD-Q4_K_XL (36 GB), thinking on, 128k"
 source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q4_K_XL/*"] }
 files = ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]
-# 128k: generation barely slows as it fills (sparse attention). Long documents: qwen4-long
+# 128k: generation barely slows as it fills (sparse attention). Longer: qwen4-agent
 capabilities = { context = 131072, tools = true, reasoning = true, vision = false }
 build = "unsloth"          # inherited; +25% prose, +45% edits over stable with the same args (2026-12-17)
 # The template knows low | high | xhigh | off and fails a request with any other level (HTTP 400). Agent harnesses
@@ -57,31 +57,16 @@ spec-type = "draft-mtp,ngram-mod"
 spec-draft-n-max = 2
 reasoning = "on"
 reasoning-effort = "low"   # Qwen4 template: low | high | xhigh | off; template default is high (very long).
-                           # Per request: chat_template_kwargs {"reasoning_effort": "high"}
-
-[models.qwen4-fast]
-description = "qwen4 with thinking off: answers immediately"
-inherits = "qwen4"
-capabilities = { reasoning = false }
-# Sampling = Unsloth/Qwen recommendation for non-thinking mode.
-# reasoning-effort "default": the template rejects an effort level together with thinking off.
-args = { reasoning = "off", reasoning-effort = "default", temp = 0.7, top-p = 0.8, presence-penalty = 1.5 }
-# Thinking stays off whatever level a client asks for (the template fails a request with thinking off + a level).
-effort_aliases = { auto = "off", min = "off", minimal = "off", low = "off", medium = "off", high = "off", xhigh = "off", max = "off" }
+                           # Per request: chat_template_kwargs {"reasoning_effort": "high"}; no thinking: `ask --think off`
 
 [models.qwen4-agent]
-description = "qwen4 for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
+description = "qwen4 with 256k context for agent harnesses and long documents: 2 parallel requests"
 inherits = "qwen4"
-# 2 slots share one 96k KV pool (unified). Clients should know the 96k limit (opencode: limit.context) so they
-# compact in time.
-capabilities = { context = 98304 }
-args = { parallel = 2, kv-unified = true, moe-cache-mib = 5632 }
-
-[models.qwen4-long]
-description = "qwen4 with 256k context (long documents), ~27% slower"
-inherits = "qwen4"
+# 2 slots share one unified 256k KV pool, so one long session plus subagents fit. Clients should know the limit
+# (opencode: limit.context) so they compact in time. No MTP: at 256k its draft context takes VRAM from the cache, and
+# after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17). Measured on qwen4-abliterated-agent, same layout.
 capabilities = { context = 262144 }
-args = { moe-cache-mib = 3584, spec-draft-n-ubatch = 256 }
+args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }
 
 [models.qwen4-vision]
 description = "qwen4 with image input"
@@ -101,9 +86,8 @@ source = { hf = "Qwara/Qwen4-35B-A3B-Unsloth-abliterated-GGUF", include = ["*UD-
 files = ["Qwen4-35B-A3B-UD-Q4_K_M-abliterated-00001-of-00002.gguf"]
 
 [models.qwen4-abliterated-agent]
-description = "qwen4-abliterated-ud for agent harnesses: 2 parallel requests (subagents, title/summary calls do not queue)"
+description = "qwen4-abliterated-ud with 256k context for agent harnesses and long documents: 2 parallel requests"
 inherits = "qwen4-abliterated-ud"
-# 2 slots share one unified 256k KV pool, so one long session plus subagents fit. No MTP: at 256k its draft context
-# takes VRAM from the cache, and after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17).
+# same layout as qwen4-agent: keep both in sync
 capabilities = { context = 262144 }
 args = { parallel = 2, kv-unified = true, spec-type = "ngram-mod", moe-cache-mib = 4608 }
