@@ -133,10 +133,19 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
         }
         if let Some(m) = o.get("metrics") {
             let f = |k: &str| m.get(k).and_then(Value::as_f64);
+            let prompt = f("prompt_tokens").unwrap_or(0.0);
+            let cached = f("prompt_tokens_cached").unwrap_or(0.0);
+            // The cached counter can exceed the processed one (it also counts tokens reused across
+            // slots/sessions): a ratio over 100% is meaningless, so show nothing then.
+            let hits = if prompt > 0.0 && cached <= prompt {
+                format!(", {:.0}% hits", cached * 100.0 / prompt)
+            } else {
+                String::new()
+            };
             let mut parts = vec![format!(
-                "{} prompt tokens ({} cached), {} generated",
-                f("prompt_tokens").unwrap_or(0.0),
-                f("prompt_tokens_cached").unwrap_or(0.0),
+                "{} prompt tokens ({} cached{hits}), {} generated",
+                prompt,
+                cached,
                 f("generated_tokens").unwrap_or(0.0)
             )];
             if let Some(pp) = f("prompt_tok_s") {
@@ -196,6 +205,7 @@ fn summarize(m: &HashMap<String, f64>) -> Value {
     json!({
         "prompt_tokens": get("prompt_tokens_total"),
         "prompt_tokens_cached": get("prompt_tokens_cached_total"),
+        "prompt_cache_hit_ratio": ratio(get("prompt_tokens_cached_total"), get("prompt_tokens_total")),
         "generated_tokens": get("tokens_predicted_total"),
         "prompt_tok_s": ratio(get("prompt_tokens_total"), get("prompt_seconds_total")),
         "generation_tok_s": ratio(get("tokens_predicted_total"), get("tokens_predicted_seconds_total")),

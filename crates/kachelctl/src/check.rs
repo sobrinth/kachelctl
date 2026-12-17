@@ -62,14 +62,27 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
             ),
         );
     }
-    if let Some(file) = &harness.server.api_key_file
-        && !file.is_file()
-    {
-        findings.error(
-            None,
-            "server.api-key-file-missing",
-            format!("{} does not exist", file.display()),
-        );
+    if let Some(file) = &harness.server.api_key_file {
+        if !file.is_file() {
+            findings.error(
+                None,
+                "server.api-key-file-missing",
+                format!("{} does not exist", file.display()),
+            );
+        } else if let Ok(meta) = file.metadata() {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.permissions().mode() & 0o077 != 0 {
+                findings.warning(
+                    None,
+                    "server.api-key-file-perms",
+                    format!(
+                        "{} is readable beyond its owner (chmod 600 {})",
+                        file.display(),
+                        file.display()
+                    ),
+                );
+            }
+        }
     }
 
     // Flags each build accepts.

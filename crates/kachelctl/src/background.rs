@@ -131,6 +131,17 @@ pub async fn start(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `kachelctl restart`: stop a running background server (if any), then start with the current config.
+pub async fn restart(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
+    if matches!(
+        unit_state().as_str(),
+        "active" | "activating" | "reloading" | "deactivating"
+    ) {
+        let _ = stop()?;
+    }
+    start(cfg, args).await
+}
+
 pub fn stop() -> Result<ExitCode> {
     let state = unit_state();
     if !matches!(
@@ -171,7 +182,8 @@ pub fn logs(follow: bool, lines: u32) -> Result<ExitCode> {
 
 fn journal(extra: &[&str]) -> Result<ExitCode> {
     let status = Command::new("journalctl")
-        .args(["--user", "-u", UNIT, "-o", "cat", "--no-pager"])
+        // Timestamps matter: crashes are correlated with what the desktop did to the VRAM.
+        .args(["--user", "-u", UNIT, "-o", "short-iso", "--no-pager"])
         .args(extra)
         .status()
         .map_err(|source| Error::Io {

@@ -69,6 +69,8 @@ enum Command {
     Start(serve::ServeArgs),
     /// Stop the background server
     Stop,
+    /// Stop the background server and start it again with the current config
+    Restart(serve::ServeArgs),
     /// Log of the background server (journald)
     Logs {
         /// Keep printing new lines
@@ -186,6 +188,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Start(args) if args.dry_run => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
         Command::Start(args) => runtime()?.block_on(background::start(&cfg, args)),
         Command::Stop => background::stop(),
+        Command::Restart(args) => runtime()?.block_on(background::restart(&cfg, args)),
         Command::Logs { follow, lines } => background::logs(follow, lines),
         Command::Run(args) => run::run(&cfg, args, cli.json),
         Command::Bench(args) => runtime()?.block_on(bench::bench(&cfg, args, cli.json)),

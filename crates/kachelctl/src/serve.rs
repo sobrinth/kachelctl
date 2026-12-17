@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use backend::{LlamaCpp, PresetModel, RouterLaunch, ServerLaunch, Tool};
-use config::{Config, FileState};
+use config::{Config, FileState, RESERVED_ARGS};
 use tracing::{info, warn};
 
 use crate::supervise::{self, Supervision};
@@ -37,6 +37,20 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
             "host {} is reachable from outside: set server.api_key_file in harness.toml",
             server.host
         )));
+    }
+    // Extra args are appended after the rendered ones and would win: they must not override what
+    // kachelctl sets itself (especially --host, which the loopback guard above depends on).
+    for extra in &args.extra {
+        let key = extra
+            .trim_start_matches('-')
+            .split('=')
+            .next()
+            .unwrap_or_default();
+        if RESERVED_ARGS.contains(&key) {
+            return Err(Error::Refused(format!(
+                "extra arg `{extra}` sets `{key}`, which kachelctl sets itself (harness.toml, the model entry)"
+            )));
+        }
     }
     if args.router {
         return serve_router(cfg, &args, json).await;

@@ -27,6 +27,8 @@ impl Client {
         };
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(3))
+            // The server is on this machine: a system proxy must never take it.
+            .no_proxy()
             .build()
             .map_err(|source| Error::Http {
                 url: host.clone(),
