@@ -72,6 +72,9 @@ pub struct Server {
     pub shutdown_grace_secs: u64,
     /// `serve` enables slot save/restore (`kachelctl slot`) in ~/.local/state/kachelctl/slots.
     pub slots: bool,
+    /// The KV admission coordinator in front of llama-server (see the ADR).
+    #[serde(default)]
+    pub proxy: Proxy,
 }
 
 impl Default for Server {
@@ -84,6 +87,41 @@ impl Default for Server {
             health_timeout_secs: 900,
             shutdown_grace_secs: 30,
             slots: true,
+            proxy: Proxy::default(),
+        }
+    }
+}
+
+/// `[server.proxy]`: the admission coordinator (ADR 2026_12_17_kv_admission_coordinator). It takes
+/// `server.port`, moves llama-server to `internal_port`, and bounds the sum of concurrent KV usage so
+/// parallel long requests cannot overflow the shared pool (the 500s that kill a slot).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Proxy {
+    /// Run the coordinator on `server.port`; llama-server listens on `internal_port` instead.
+    pub enabled: bool,
+    /// Where llama-server listens when the proxy is enabled. Must differ from `server.port`.
+    pub internal_port: u16,
+    /// How long a request may wait for KV space before it gets a terminal 429 (clients time out
+    /// long before this; keeps opencode's silent-hang bug #57049 away by staying small-ish).
+    pub hold_secs: u64,
+    /// Generation reserve for requests that do not bound `max_tokens` themselves.
+    pub reserve_tokens: u32,
+    /// Upper clamp for a client's `max_tokens` when used as the generation reserve.
+    pub reserve_cap_tokens: u32,
+    /// `Retry-After` of a terminal 429, in seconds. Kept small: opencode hangs on large values.
+    pub retry_after_secs: u64,
+}
+
+impl Default for Proxy {
+    fn default() -> Self {
+        Proxy {
+            enabled: false,
+            internal_port: 8643,
+            hold_secs: 120,
+            reserve_tokens: 4096,
+            reserve_cap_tokens: 65536,
+            retry_after_secs: 10,
         }
     }
 }
@@ -113,6 +151,16 @@ impl Server {
     /// Whether the server only listens on the loopback interface.
     pub fn is_loopback(&self) -> bool {
         matches!(self.host.as_str(), "127.0.0.1" | "::1" | "localhost")
+    }
+
+    /// The port llama-server itself listens on: the coordinator's internal port when the proxy is
+    /// enabled, `port` otherwise. Clients always use `port`.
+    pub fn llama_port(&self) -> u16 {
+        if self.proxy.enabled {
+            self.proxy.internal_port
+        } else {
+            self.port
+        }
     }
 }
 

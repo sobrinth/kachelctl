@@ -26,6 +26,9 @@ pub struct Supervision<'a> {
     pub program: &'a Path,
     pub argv: &'a [String],
     pub health_host: &'a str,
+    /// The port llama-server listens on: readiness and the free-port check (with the proxy, its
+    /// internal port; `port` below is the client-facing port and only feeds the READY message).
+    pub health_port: u16,
     pub port: u16,
     pub health_timeout: Duration,
     pub grace: Duration,
@@ -45,10 +48,10 @@ pub async fn run(s: Supervision<'_>) -> Result<ExitCode> {
     let mut sigint = signal(SignalKind::interrupt()).map_err(io_err("SIGINT handler"))?;
     let mut sigterm = signal(SignalKind::terminate()).map_err(io_err("SIGTERM handler"))?;
 
-    if let Some(listener) = occupied(s.health_host, s.port).await {
+    if let Some(listener) = occupied(s.health_host, s.health_port).await {
         return Err(Error::Refused(format!(
             "port {} is already in use ({listener})",
-            s.port
+            s.health_port
         )));
     }
 
@@ -83,7 +86,7 @@ pub async fn run(s: Supervision<'_>) -> Result<ExitCode> {
             _ = sigint.recv() => break Stop::Signal(Signal::SIGINT),
             _ = sigterm.recv() => break Stop::Signal(Signal::SIGTERM),
             _ = poll.tick(), if !ready => {
-                if healthy(s.health_host, s.port).await {
+                if healthy(s.health_host, s.health_port).await {
                     ready = true;
                     info!("ready after {:.0?}", started.elapsed());
                     let status = format!("serving {} on port {}", s.name, s.port);

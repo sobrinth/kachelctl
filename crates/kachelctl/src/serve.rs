@@ -32,6 +32,9 @@ pub struct ServeArgs {
 pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode> {
     let id = args.model.as_deref().unwrap_or(&cfg.harness.default_model);
     let server = &cfg.harness.server;
+    // With the proxy on, llama-server listens on the internal port and the coordinator takes
+    // `server.port` (ADR 2026_12_17_kv_admission_coordinator).
+    let llama_port = server.llama_port();
     if !server.is_loopback() && server.api_key_file.is_none() {
         return Err(Error::Refused(format!(
             "host {} is reachable from outside: set server.api_key_file in harness.toml",
@@ -68,7 +71,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         mmproj: p.model.mmproj.as_deref(),
         alias: id,
         host: &server.host,
-        port: server.port,
+        port: llama_port,
         api_key_file: server.api_key_file.as_deref(),
         slot_save_path: slots.as_deref(),
     };
@@ -86,6 +89,19 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         return Ok(ExitCode::SUCCESS);
     }
 
+    // The coordinator binds the client-facing port: check it before the (long) model load so a
+    // conflict fails fast, and only for a real start (dry-run binds nothing).
+    let mut proxy_handle = None;
+    if server.proxy.enabled {
+        if let Some(why) = supervise::occupied(&server.host, server.port).await {
+            return Err(Error::Refused(format!(
+                "port {}: {why}",
+                server.port
+            )));
+        }
+        proxy_handle = Some(crate::proxy::spawn(server, id).await?);
+    }
+
     info!(
         "model {id} (family {}, build {}): UI/API at http://{}:{}, model name `{id}`",
         p.family.as_deref().unwrap_or("?"),
@@ -94,16 +110,21 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         server.port
     );
     info!("+ {}", crate::shell_line(&rendered.program, &rendered.argv));
-    supervise::run(Supervision {
+    let code = supervise::run(Supervision {
         program: &rendered.program,
         argv: &rendered.argv,
         health_host: health_host(&server.host),
+        health_port: llama_port,
         port: server.port,
         health_timeout: Duration::from_secs(server.health_timeout_secs),
         grace: Duration::from_secs(server.shutdown_grace_secs),
         name: id,
     })
-    .await
+    .await?;
+    if let Some(handle) = proxy_handle {
+        handle.shutdown().await;
+    }
+    Ok(code)
 }
 
 /// `serve --router`: all models in a generated preset INI, llama-server's router loads them on request.
@@ -111,6 +132,10 @@ async fn serve_router(cfg: &Config, args: &ServeArgs, json: bool) -> Result<Exit
     let server = &cfg.harness.server;
     let router = &cfg.harness.router;
     let default = &cfg.harness.default_model;
+    if server.proxy.enabled {
+        // The coordinator admits against one model's pool; the router swaps models (per-model pools).
+        info!("proxy: admission is skipped in router mode (v1)");
+    }
     let ids: Vec<String> = match &router.models {
         Some(ids) => ids.clone(),
         None => cfg.model_ids().map(str::to_owned).collect(),
@@ -197,6 +222,8 @@ async fn serve_router(cfg: &Config, args: &ServeArgs, json: bool) -> Result<Exit
         program: &rendered.program,
         argv: &rendered.argv,
         health_host: health_host(&server.host),
+        // Router mode never spawns the coordinator (v1): llama-server binds `server.port` itself.
+        health_port: server.port,
         port: server.port,
         health_timeout: Duration::from_secs(server.health_timeout_secs),
         grace: Duration::from_secs(server.shutdown_grace_secs),

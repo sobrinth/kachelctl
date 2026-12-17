@@ -32,11 +32,13 @@
 
 **In scope:** building llama.cpp, the model registry, downloads and verification, rendering launch commands,
 supervising llama-server, terminal chat via llama-cli, status, benchmarks and quality checks, diagnostics
-(`doctor`), systemd readiness.
+(`doctor`), systemd readiness, admission control for parallel requests (a bounded-hold coordinator in front of
+llama-server, [ADR](../decisions/2026_12_17_kv_admission_coordinator.md)).
 
 **Out of scope:**
 - Inference itself.
-- An API proxy or gateway. The router mode of llama-server covers multi-model routing.
+- A general API gateway: multi-model routing is llama-server's router mode, and the coordinator is
+  admission-only (it forwards everything it does not gate).
 - Authentication beyond llama-server's `--api-key`.
 - Multi-host or multi-GPU scheduling.
 - A GUI (llama-server's web UI is the GUI).

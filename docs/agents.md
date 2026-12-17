@@ -51,8 +51,11 @@ generation and subagents next to the main loop).
 }
 ```
 
-`background: false` is not cosmetic: with the shared KV pool, background compaction sends a second full-context
-request next to the running step and overflows it (2026-12-17, see below).
+`background: false` serializes compaction after the running step. It used to be required (2026-12-17: background
+compaction sent a second full-context request next to the step and overflowed the shared KV pool, see below);
+since the admission coordinator landed (2026-12-17,
+[ADR](arc42/decisions/2026_12_17_kv_admission_coordinator.md)) the overflow is a held request, a clean 400 or a
+retryable 429 — never a killed slot — so the setting is now about latency, not correctness.
 
 `opencode run --auto "…"` runs one task non-interactively; `opencode` alone opens the TUI.
 
@@ -109,7 +112,11 @@ Measured 2026-12-17 (Unsloth build, q8_0 KV, MoE cache):
 | `qwen4-abliterated-agent`: 2 slots, 256k (uncensored) | 131 / 125 / 307, 2342 | 170k + 52k sessions: 105 + 68 tok/s | 15.0 GB |
 
 The two slots share one KV pool (`kv-unified`): one long session plus short side requests fit, two sessions both near
-the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md).
+the limit do not — and since 2026-12-17 the admission coordinator mediates exactly that case: it counts every
+gated request against the live pool, holds it (bounded) until it fits, and answers a genuine overflow with the
+API's own 400/429 shapes instead of a 500 that kills a slot
+([ADR](arc42/decisions/2026_12_17_kv_admission_coordinator.md)). Older layouts and their numbers:
+[tuning log](tuning/qwen4.md).
 
 ## Compaction and the shared pool (2026-12-17)
 
@@ -121,11 +128,18 @@ step request is still running. With `buffer = 25%` the threshold is 196,608, so 
 picks the cache-similar slot among free ones, LRU otherwise), so the two requests just share the pool until it
 overflows; opencode logs it as `background compaction failed … Context size has been exceeded`.
 
-Fix (client side, both slots stay usable): `"compaction": { "background": false }` in opencode.json — compaction
-then runs in the foreground at the next safe point, serialized after the step. The setting is global (the
-provider-level `compaction` only takes `type: "summary" | "native"`). Trade-off: the session pauses while the
-summary is written. What remains: two sessions both near the limit, or a subagent that grows into the headroom, can
-still overflow — for those, run a 1-slot profile instead (`parallel = 1`).
+Client-side fix (still valid): `"compaction": { "background": false }` in opencode.json — compaction then runs in
+the foreground at the next safe point, serialized after the step. The setting is global (the provider-level
+`compaction` only takes `type: "summary" | "native"`). Trade-off: the session pauses while the summary is written.
+
+Server-side fix (2026-12-17, since makes the client-side one optional): the admission coordinator
+([ADR](arc42/decisions/2026_12_17_kv_admission_coordinator.md)) counts each gated request exactly and, when it does
+not fit the live pool, holds it in a FIFO queue until the running request frees space — bounded by
+`server.proxy.hold_secs`, then a terminal 429 with `Retry-After`. A prompt that never fits (alone) gets the
+endpoint's own overflow error (OpenAI-shaped 400 `context_length_exceeded`, Anthropic-shaped "prompt is too long").
+The 500-that-kills-a-slot path is gone for gated traffic. What remains unmediated: requests to legacy paths
+(no `/v1/` prefix) and router mode; and a client that ignores 400/429 semantics still sees its request fail —
+just cleanly. For latency-sensitive 2-slot use, keep `parallel = 1` profiles or the client-side setting.
 
 ## Not tested
 

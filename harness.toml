@@ -6,7 +6,7 @@ default_model = "qwen4-abliterated-agent"   # `kachelctl serve` without a model
 
 [server]
 host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
-port = 8642                      # ADR default port
+port = 8642                      # ADR default port; the client-facing port (the coordinator takes it when [server.proxy] is on)
 # api_key_file = "~/.config/kachelctl/api-keys"   # one key per line, never in this repo
 fit_target_mib = 2048            # VRAM --fit leaves free (desktop and browser grow; a 2.4 GB desktop
                                  # once OOMed a tight fit). Only models without n-cpu-moe/cpu-moe use it:
@@ -14,6 +14,21 @@ fit_target_mib = 2048            # VRAM --fit leaves free (desktop and browser g
 health_timeout_secs = 900        # a cold load of a 36 GB model takes minutes
 shutdown_grace_secs = 30         # SIGTERM -> SIGKILL
 slots = true                     # serve: --slot-save-path for `kachelctl slot` (~/.local/state/kachelctl/slots)
+
+# KV admission coordinator (ADR 2026_12_17_kv_admission_coordinator): bounds the SUM of concurrent KV
+# usage so two long requests cannot overflow the shared pool ("Context size has been exceeded" 500s
+# that kill a slot). The coordinator takes `port` above and llama-server moves to `internal_port`;
+# everything except the generation endpoints is forwarded transparently, so clients are unchanged.
+# Exact token counts come from llama-server's own count endpoints; requests that do not fit are held
+# (FIFO) until the pool frees, past `hold_secs` they get a 429; prompts that never fit get the
+# endpoint's native context-overflow error so clients compact. Router mode is not admitted (v1).
+[server.proxy]
+enabled = true
+internal_port = 8643             # llama-server listens here; must differ from `port`
+hold_secs = 120                  # a request waits this long for KV space, then gets a terminal 429
+# reserve_tokens = 4096          # generation reserve for requests without max_tokens of their own
+# reserve_cap_tokens = 65536     # upper clamp for a client's max_tokens used as the reserve
+# retry_after_secs = 10          # Retry-After of a terminal 429 (kept small: opencode hangs on large values)
 
 [router]                         # kachelctl serve --router
 models_max = 1                   # one 35B at a time: switching models unloads the last one (LRU)

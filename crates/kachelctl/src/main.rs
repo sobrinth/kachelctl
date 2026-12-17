@@ -16,6 +16,7 @@ mod launch;
 mod list;
 mod machine;
 mod prompts;
+mod proxy;
 mod pull;
 mod quality;
 mod release;

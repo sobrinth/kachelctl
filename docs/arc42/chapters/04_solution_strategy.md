@@ -12,8 +12,10 @@
 
 Core idea: **kachelctl is the layer upstream does not have.** llama.cpp now ships a router, a unified `llama` binary
 with `serve`/`bench`/`fit-params`/`service`, and HF downloads. kachelctl does not duplicate these. It adds what they
-lack: a typed, versioned registry; pinning and verification; side-by-side builds; benchmark history; and validation
-([ADR](../decisions/2026_12_14_thin_orchestrator_no_bindings_no_proxy.md)).
+lack: a typed, versioned registry; pinning and verification; side-by-side builds; benchmark history; validation
+([ADR](../decisions/2026_12_14_thin_orchestrator_no_bindings_no_proxy.md)); and admission control that keeps
+parallel agent requests from overflowing the shared KV pool
+([ADR](../decisions/2026_12_17_kv_admission_coordinator.md)).
 
 ## Prior art and what was taken from it
 

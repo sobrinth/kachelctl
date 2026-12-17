@@ -12,6 +12,7 @@ Decisions are recorded as ADRs in [`../decisions/`](../decisions/), named `YYYY_
 | 2026-12-14 | [Rust workspace and crate stack](../decisions/2026_12_14_rust_workspace_and_crate_stack.md) | accepted |
 | 2026-12-14 | [`serve` runs one model by default; router mode is opt-in](../decisions/2026_12_14_single_model_default_router_opt_in.md) | accepted |
 | 2026-12-14 | [`serve` is a foreground supervisor, systemd-ready from the start](../decisions/2026_12_14_systemd_ready_foreground_supervisor.md) | accepted |
-| 2026-12-14 | [Thin orchestrator: no in-process bindings, no API proxy](../decisions/2026_12_14_thin_orchestrator_no_bindings_no_proxy.md) | accepted |
+| 2026-12-14 | [Thin orchestrator: no in-process bindings, no API proxy](../decisions/2026_12_14_thin_orchestrator_no_bindings_no_proxy.md) | accepted; no-proxy part superseded 2026-12-17 |
 | 2026-12-14 | [TOML model registry, rendered to llama.cpp arguments](../decisions/2026_12_14_toml_registry_rendered_to_llama_args.md) | accepted |
 | 2026-12-15 | [`bench` measures a real llama-server, not llama-bench](../decisions/2026_12_15_bench_on_a_real_server.md) | accepted |
+| 2026-12-17 | [KV admission coordinator: bounded-hold proxy in front of llama-server](../decisions/2026_12_17_kv_admission_coordinator.md) | accepted |

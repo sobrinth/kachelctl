@@ -85,6 +85,41 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
         }
     }
 
+    let proxy = &harness.server.proxy;
+    if proxy.enabled {
+        if proxy.internal_port == 0 || proxy.internal_port == harness.server.port {
+            findings.error(
+                None,
+                "server.proxy-port-conflict",
+                format!(
+                    "server.proxy.internal_port = {} must differ from server.port = {}",
+                    proxy.internal_port, harness.server.port
+                ),
+            );
+        }
+        if proxy.hold_secs == 0 {
+            findings.warning(
+                None,
+                "server.proxy-no-hold",
+                "server.proxy.hold_secs = 0: requests that do not fit are rejected immediately (429) instead of waiting for KV space",
+            );
+        }
+        if proxy.reserve_tokens == 0 || proxy.reserve_cap_tokens == 0 {
+            findings.warning(
+                None,
+                "server.proxy-reserve",
+                "server.proxy reserves 0 tokens: requests are admitted without generation headroom",
+            );
+        }
+        if proxy.retry_after_secs == 0 {
+            findings.warning(
+                None,
+                "server.proxy-retry-after",
+                "server.proxy.retry_after_secs = 0: terminal 429s carry no Retry-After and clients may retry at once",
+            );
+        }
+    }
+
     // Flags each build accepts.
     let mut flags: BTreeMap<&str, KnownFlags> = BTreeMap::new();
     for name in harness.builds.keys() {

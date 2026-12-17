@@ -1,6 +1,6 @@
 # Thin orchestrator: no in-process bindings, no API proxy
 
-Status: accepted
+Status: accepted (the no-proxy decision superseded by [2026_12_17_kv_admission_coordinator](2026_12_17_kv_admission_coordinator.md); no-bindings stands)
 
 ## Context
 
