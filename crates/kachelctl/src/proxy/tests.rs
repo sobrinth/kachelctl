@@ -89,6 +89,39 @@ fn parse_slots_rejects_shapeless_answers() {
 }
 
 #[test]
+fn tool_reference_parts_become_text_markers() {
+    // The 2026-12-17 claude-code incident: a `tool_reference` in a tool_result's content
+    // made the chat template raise, so count and completion both 500'd.
+    let mut body = json!({
+        "messages": [{
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "content": [
+                    { "type": "tool_reference", "tool_name": "WebSearch" },
+                    { "type": "text", "text": "keep me" },
+                ],
+            }],
+        }],
+    });
+    assert!(sanitize_tool_references(&mut body));
+    assert_eq!(
+        body["messages"][0]["content"][0]["content"][0],
+        json!({ "type": "text", "text": "[tool reference: WebSearch]" })
+    );
+    assert_eq!(body["messages"][0]["content"][0]["content"][1], json!({ "type": "text", "text": "keep me" }));
+    // A second pass finds nothing to change; a body without references is left alone.
+    assert!(!sanitize_tool_references(&mut body));
+    let mut plain = json!({ "messages": [{ "role": "user", "content": "hello" }] });
+    assert!(!sanitize_tool_references(&mut plain));
+    // A reference without a name still renders as a marker.
+    let mut nameless = json!({ "content": [{ "type": "tool_reference" }] });
+    assert!(sanitize_tool_references(&mut nameless));
+    assert_eq!(nameless["content"][0], json!({ "type": "text", "text": "[tool reference]" }));
+}
+
+#[test]
 fn idle_slots_keep_their_cache_but_do_not_count_as_usage() {
     // 2026-12-17 incident (first live run): an idle slot keeps its last task's tokens for
     // cache hits; counting that evictable state meant a held request 429'd forever after
@@ -400,6 +433,44 @@ async fn genuine_overflow_gets_the_anthropic_error() -> std::result::Result<(), 
     assert!(value["error"]["message"]
         .as_str()
         .is_some_and(|m| m.contains("prompt is too long")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_anthropic_request_with_tool_reference_is_sanitized() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let state: MockState = Arc::new(tokio::sync::Mutex::new(Mock {
+        pool: 100_000,
+        count: 100,
+        ..Default::default()
+    }));
+    let internal = spawn_mock(state.clone()).await?;
+    let (coord, _keepalive) = test_coord(&internal, 120);
+    let (base, _keepalive) = spawn_proxy(coord).await?;
+
+    let response = reqwest::Client::new()
+        .post(format!("{base}/v1/messages"))
+        .json(&json!({
+            "model": "test",
+            "max_tokens": 500,
+            "messages": [{
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "t1",
+                    "content": [{ "type": "tool_reference", "tool_name": "WebSearch" }],
+                }],
+            }],
+        }))
+        .send()
+        .await?;
+    assert_eq!(response.status(), 200);
+    // The generation endpoint must see the sanitized body (what the template can render).
+    let mock = state.lock().await;
+    let body = mock.bodies.last().ok_or("the generation endpoint saw no body")?;
+    let text = body.to_string();
+    if !text.contains("[tool reference: WebSearch]") || text.contains("tool_reference") {
+        return Err(format!("body not sanitized: {text}").into());
+    }
     Ok(())
 }
 

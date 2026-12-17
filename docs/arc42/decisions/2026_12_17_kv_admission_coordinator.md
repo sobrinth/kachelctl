@@ -70,6 +70,10 @@ Gated endpoints (POST `/v1/chat/completions`, `/v1/completions`, `/v1/responses`
 1. **Exact count** through llama-server itself: `/v1/chat/completions/input_tokens` (and
    `/v1/responses/input_tokens`, `/v1/messages/count_tokens`) for chat-shaped bodies, `/tokenize` for
    raw `/v1/completions` prompts. Counting errors fail open (forward uncounted; today's behaviour).
+   Anthropic bodies are sanitized before counting: `tool_reference` content parts (claude-code's
+   WebSearch/WebFetch result references) are no type the llama.cpp chat templates know — rendering
+   raises, so both the count and the completion 500'd (incident 2026-12-17, one block in a session
+   history) — they become text markers, and the count and the forwarded request see one body.
 2. **Pool usage at admission only**: `used = Σ(n_prompt_tokens + n_decoded)` over the slots that are
    `is_processing`, `pool = n_ctx`, `free = pool − used`, capped by the coordinator's own in-flight
    reservations (`min(slots_free, pool − tracked)`) to close the forward-to-visible race. `/slots` is

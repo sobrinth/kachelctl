@@ -221,6 +221,42 @@ fn set_max(body: &mut Value, family: Family, value: u32) {
     body[key] = json!(value);
 }
 
+/// Anthropic's `tool_reference` content parts (claude-code references WebSearch/WebFetch
+/// results by name) are not a type llama.cpp's chat templates know: rendering raises, and
+/// both the count endpoint and the completion answer 500 (live incident 2026-12-17: one
+/// WebSearch result in a claude-code session history failed every request after it). Convert
+/// such parts to text markers before counting and forwarding — the server could not render
+/// the native reference anyway, so the model loses nothing it could have used. Returns
+/// whether anything changed.
+fn sanitize_tool_references(body: &mut Value) -> bool {
+    let mut changed = false;
+    match body {
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                if item.get("type").and_then(Value::as_str) == Some("tool_reference") {
+                    let name = item.get("tool_name").and_then(Value::as_str).unwrap_or("");
+                    let text = if name.is_empty() {
+                        "[tool reference]".to_owned()
+                    } else {
+                        format!("[tool reference: {name}]")
+                    };
+                    *item = json!({ "type": "text", "text": text });
+                    changed = true;
+                } else if sanitize_tool_references(item) {
+                    changed = true;
+                }
+            }
+        }
+        Value::Object(map) => {
+            for value in map.values_mut() {
+                changed |= sanitize_tool_references(value);
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
 /// The terminal error bodies, mirroring what the official endpoints send on their own API.
 fn overflow_body(family: Family, prompt: u32, pool: u32) -> Value {
     match family {
@@ -902,13 +938,20 @@ async fn gated_request(
             );
         }
     };
-    let bytes: Bytes = collected.to_bytes();
+    let mut bytes: Bytes = collected.to_bytes();
     let mut body_json: Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
         Err(_) => return forward_verbatim(&coord, parts, &path, &query, bytes, None).await,
     };
+    // Content parts the chat template cannot render become text markers before counting, so
+    // the count and the forwarded request see the same body (see sanitize_tool_references).
+    if family == Family::Anthropic && sanitize_tool_references(&mut body_json)
+        && let Ok(sanitized) = serde_json::to_vec(&body_json)
+    {
+        bytes = Bytes::from(sanitized);
+    }
     let Some(prompt) = coord.count(family, &body_json).await else {
-        warn!("admission: {family} count failed (loading?): failing open");
+        warn!("admission: {family} count failed: failing open");
         return forward_verbatim(&coord, parts, &path, &query, bytes, None).await;
     };
     let reserve = client_max(&body_json, family)
