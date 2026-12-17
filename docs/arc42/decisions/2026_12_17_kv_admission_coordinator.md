@@ -95,6 +95,11 @@ Gated endpoints (POST `/v1/chat/completions`, `/v1/completions`, `/v1/responses`
    server, unparseable body, oversized non-chat prompts): forward unchanged. Worst case is today's
    behaviour, never a new failure mode.
 6. **Router mode is not admitted in v1** (per-model pools); the proxy is skipped there, logged.
+7. **`GET /admission` is a coordinator-owned endpoint**: never forwarded (llama-server has no such
+   route), answered by the admission loop itself from its own state (`Cmd::Stats`) without touching
+   llama-server — so `kachelctl status` polling cannot wake a sleeping model. Reports the live queue
+   and in-flight reservations, the last pool snapshot (with its age, honestly), the hold policy, and
+   the decision counters since start; 503 while the loop is shutting down.
 
 ## Consequences
 
@@ -104,7 +109,9 @@ Gated endpoints (POST `/v1/chat/completions`, `/v1/completions`, `/v1/responses`
   `client.rs` keeps `server.port`).
 - The `compaction.background = false` workaround becomes unnecessary (kept: harmless, less contention).
 - kachelctl is now in the request path: a coordinator fault delays requests. Mitigation: fail open
-  everywhere; only the four gated endpoints are intercepted; everything else is a byte-for-byte forward.
+  everywhere; only the four gated endpoints are intercepted (plus the coordinator's own `GET
+  /admission`, which has no upstream and 503s when the loop is gone); everything else is a
+  byte-for-byte forward.
 - Maintenance: the `/slots` shape and the count endpoints are llama-server internals; `kachelctl check`
   and the quality suite should probe them after llama.cpp updates.
 - Follow-ups: Anthropic's `stop_reason: "model_context_window_exceeded"` nuance (accept-and-truncate);

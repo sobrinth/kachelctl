@@ -63,7 +63,14 @@ fn parse_slots_sums_prompt_and_generated() {
         { "n_ctx": 262144, "n_prompt_tokens": 100, "next_token": [{ "n_decoded": 5 }] },
         { "n_ctx": 262144 },
     ]);
-    assert_eq!(parse_slots(&value), Some((262144, 105)));
+    assert_eq!(
+        parse_slots(&value),
+        Some(SlotUsage {
+            pool: 262144,
+            used: 105,
+            idle_cache: 0
+        })
+    );
 }
 
 #[test]
@@ -73,7 +80,11 @@ fn parse_slots_rejects_shapeless_answers() {
     // A slot without a task reports neither field: it counts as 0, but the pool is known.
     assert_eq!(
         parse_slots(&json!([{ "n_ctx": 4096, "is_processing": false }])),
-        Some((4096, 0))
+        Some(SlotUsage {
+            pool: 4096,
+            used: 0,
+            idle_cache: 0
+        })
     );
 }
 
@@ -89,12 +100,20 @@ fn idle_slots_keep_their_cache_but_do_not_count_as_usage() {
             "n_prompt_tokens": 200_000,
             "next_token": [{ "n_decoded": 50_000 }],
         }])),
-        Some((262_144, 0))
+        Some(SlotUsage {
+            pool: 262144,
+            used: 0,
+            idle_cache: 250_000
+        })
     );
     // A slot without the flag counts (conservative default; the real server always sends it).
     assert_eq!(
         parse_slots(&json!([{ "n_ctx": 4096, "n_prompt_tokens": 10 }])),
-        Some((4096, 10))
+        Some(SlotUsage {
+            pool: 4096,
+            used: 10,
+            idle_cache: 0
+        })
     );
 }
 
@@ -405,6 +424,39 @@ async fn clamps_max_tokens_so_generation_cannot_overflow() -> std::result::Resul
     let mock = state.lock().await;
     assert_eq!(mock.bodies.len(), 1);
     assert_eq!(mock.bodies[0]["max_tokens"], json!(936));
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_admission_endpoint_reports_stats() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let state: MockState = Arc::new(tokio::sync::Mutex::new(Mock {
+        pool: 100_000,
+        count: 100,
+        ..Default::default()
+    }));
+    let internal = spawn_mock(state.clone()).await?;
+    let (coord, _keepalive) = test_coord(&internal, 120);
+    let (base, _keepalive) = spawn_proxy(coord).await?;
+
+    // One gated request: admitted (the pool is empty) and served.
+    let response = reqwest::Client::new()
+        .post(format!("{base}/v1/chat/completions"))
+        .json(&chat_body(500))
+        .send()
+        .await?;
+    assert_eq!(response.status(), 200);
+    let value: Value = response.json().await?;
+    assert_eq!(value, json!({ "ok": true }));
+
+    // The coordinator answers `/admission` itself (never forwarded): live counters and the
+    // pool snapshot from the admission pass.
+    let response = reqwest::get(format!("{base}/admission")).await?;
+    assert_eq!(response.status(), 200);
+    let stats: Value = response.json().await?;
+    assert_eq!(stats["counters"]["admitted"], json!(1));
+    assert_eq!(stats["queue"], json!(0));
+    assert_eq!(stats["pool"], json!(100_000));
+    assert_eq!(stats["hold_secs"], json!(120));
     Ok(())
 }
 

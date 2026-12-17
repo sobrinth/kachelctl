@@ -149,24 +149,33 @@ fn decide(prompt: u32, reserve: u32, pool: u32, free: u32, hold_expired: bool) -
 
 /// `pool = n_ctx`, `used = Σ(n_prompt_tokens + n_decoded)` over `/slots`. A slot without a task yet
 /// reports neither field and counts as 0; an empty or shapeless answer is `None` (fail open).
-fn parse_slots(v: &Value) -> Option<(u32, u32)> {
+/// What one `/slots` read says about the pool. `used` is what processing slots pin; `idle_cache`
+/// is what idle slots keep from their last task for cache hits — evictable, so not usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SlotUsage {
+    pool: u32,
+    used: u32,
+    idle_cache: u32,
+}
+
+fn parse_slots(v: &Value) -> Option<SlotUsage> {
     let arr = v.as_array()?;
-    let mut pool = 0u32;
-    let mut used = 0u32;
+    let mut usage = SlotUsage {
+        pool: 0,
+        used: 0,
+        idle_cache: 0,
+    };
     let mut any = false;
     for slot in arr {
         any = true;
         let n_ctx = slot.get("n_ctx").and_then(Value::as_u64).unwrap_or(0);
-        pool = pool.max(u32::try_from(n_ctx).unwrap_or(0));
+        usage.pool = usage.pool.max(u32::try_from(n_ctx).unwrap_or(0));
         // An idle slot keeps its last task's tokens for cache hits (`is_processing: false`);
         // that state is evictable, so it is free space for admission, not usage. Only a
-        // processing slot pins the pool. A missing flag counts (conservative: the real
-        // server always sends it). 2026-12-17: counting idle state made a held request
-        // 429 forever after the request it waited for had finished.
+        // processing slot pins the pool. A missing flag counts as processing (conservative:
+        // the real server always sends it). 2026-12-17: counting idle state made a held
+        // request 429 forever after the request it waited for had finished.
         let processing = slot.get("is_processing").and_then(Value::as_bool).unwrap_or(true);
-        if !processing {
-            continue;
-        }
         let prompt = slot.get("n_prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
         let decoded = slot
             .get("next_token")
@@ -175,11 +184,15 @@ fn parse_slots(v: &Value) -> Option<(u32, u32)> {
             .and_then(|t| t.get("n_decoded"))
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        used = used.saturating_add(
-            u32::try_from(prompt).unwrap_or(0) + u32::try_from(decoded).unwrap_or(0),
-        );
+        let tokens =
+            u32::try_from(prompt).unwrap_or(0) + u32::try_from(decoded).unwrap_or(0);
+        if processing {
+            usage.used = usage.used.saturating_add(tokens);
+        } else {
+            usage.idle_cache = usage.idle_cache.saturating_add(tokens);
+        }
     }
-    (any && pool > 0).then_some((pool, used))
+    (any && usage.pool > 0).then_some(usage)
 }
 
 /// The client's own generation bound, if it sent one (`max_completion_tokens` and
@@ -290,7 +303,19 @@ enum Decision {
 enum Cmd {
     Enroll(Enroll),
     Release(u64),
+    /// `GET /admission` asks the loop (which owns the state) for a stats snapshot.
+    Stats(oneshot::Sender<AdmissionStats>),
     Shutdown,
+}
+
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+struct Counters {
+    admitted: u64,
+    admitted_after_hold: u64,
+    clamped: u64,
+    retry_429: u64,
+    overflow_400: u64,
+    fail_open: u64,
 }
 
 #[derive(Default)]
@@ -302,6 +327,57 @@ struct Admissions {
     /// that until its response ends and the retained session is visible in `/slots` again.
     active: Vec<(u64, u32)>,
     slots_failures: u32,
+    /// The last successful `/slots` read, for `GET /admission`.
+    last_usage: Option<(Instant, SlotUsage)>,
+    counters: Counters,
+}
+
+/// What `GET /admission` answers (`kachelctl status` shows it): live queue state, the last pool
+/// snapshot and the decision counters since the server started.
+#[derive(serde::Serialize)]
+struct AdmissionStats {
+    hold_secs: u64,
+    reserve_tokens: u32,
+    reserve_cap_tokens: u32,
+    retry_after_secs: u64,
+    queue: usize,
+    active: usize,
+    active_tokens: u32,
+    /// `None` until the first successful `/slots` read (the queue has never waited);
+    /// `snapshot_age_secs` says how old they are.
+    pool: Option<u32>,
+    used: Option<u32>,
+    idle_cache: Option<u32>,
+    snapshot_age_secs: Option<u64>,
+    slots_failures: u32,
+    counters: Counters,
+}
+
+fn admission_stats(state: &Admissions, coord: &Coordinator) -> AdmissionStats {
+    let (pool, used, idle_cache, snapshot_age_secs) = match &state.last_usage {
+        Some((at, usage)) => (
+            Some(usage.pool),
+            Some(usage.used),
+            Some(usage.idle_cache),
+            Some(at.elapsed().as_secs()),
+        ),
+        None => (None, None, None, None),
+    };
+    AdmissionStats {
+        hold_secs: coord.hold.as_secs(),
+        reserve_tokens: coord.reserve_tokens,
+        reserve_cap_tokens: coord.reserve_cap_tokens,
+        retry_after_secs: coord.retry_after.as_secs(),
+        queue: state.queue.len(),
+        active: state.active.len(),
+        active_tokens: state.active.iter().map(|(_, need)| *need).sum(),
+        pool,
+        used,
+        idle_cache,
+        snapshot_age_secs,
+        slots_failures: state.slots_failures,
+        counters: state.counters,
+    }
 }
 
 /// Response body type: a stream that releases the reservation when it ends or is dropped.
@@ -426,8 +502,8 @@ struct Coordinator {
 }
 
 impl Coordinator {
-    /// `GET /slots` -> `(pool, used)`.
-    async fn slots_snapshot(&self) -> Option<(u32, u32)> {
+    /// `GET /slots` -> what the pool looks like right now.
+    async fn slots_snapshot(&self) -> Option<SlotUsage> {
         let request = self.internal_request(Method::GET, "/slots", None);
         let response = request.timeout(INTERNAL_TIMEOUT).send().await.ok()?;
         if !response.status().is_success() {
@@ -536,8 +612,14 @@ pub async fn spawn(server: &ServerCfg, model: &str) -> Result<Handle> {
     })?;
     let accept = tokio::spawn(accept_loop(coord.clone(), listener, shutdown_tx.subscribe()));
     info!(
-        "admission coordinator on http://{}:{} (llama-server on internal port {}, model {model})",
-        host, server.port, proxy.internal_port
+        "admission coordinator on http://{}:{} (llama-server on internal port {}, model {model}): hold {}s, reserve {} tokens (cap {}), retry-after {}s",
+        host,
+        server.port,
+        proxy.internal_port,
+        proxy.hold_secs,
+        proxy.reserve_tokens,
+        proxy.reserve_cap_tokens,
+        proxy.retry_after_secs
     );
     Ok(Handle {
         coord,
@@ -614,6 +696,9 @@ async fn admission_loop(
                     try_pass(&mut state, &coord).await;
                 }
                 Some(Cmd::Release(seq)) => state.active.retain(|(s, _)| *s != seq),
+                Some(Cmd::Stats(reply)) => {
+                    let _ = reply.send(admission_stats(&state, &coord));
+                }
                 Some(Cmd::Shutdown) | None => break,
             },
             // Only while requests wait: an idle queue must not keep llama-server awake
@@ -626,17 +711,19 @@ async fn admission_loop(
     while let Ok(cmd) = rx.try_recv() {
         if let Cmd::Enroll(waiter) = cmd {
             let _ = waiter.reply.send(Decision::FailOpen);
+            state.counters.fail_open += 1;
         }
     }
     for waiter in state.queue.drain(..) {
         let _ = waiter.reply.send(Decision::FailOpen);
+        state.counters.fail_open += 1;
     }
     debug!("coordinator: admission loop stopped");
 }
 
 /// One admission pass: read `/slots` once, then walk the queue FIFO.
 async fn try_pass(state: &mut Admissions, coord: &Arc<Coordinator>) {
-    let Some((pool, used)) = coord.slots_snapshot().await else {
+    let Some(usage) = coord.slots_snapshot().await else {
         state.slots_failures += 1;
         if state.slots_failures >= SLOTS_FAIL_OPEN {
             warn!(
@@ -647,11 +734,14 @@ async fn try_pass(state: &mut Admissions, coord: &Arc<Coordinator>) {
             let queue = std::mem::take(&mut state.queue);
             for waiter in queue {
                 let _ = waiter.reply.send(Decision::FailOpen);
+                state.counters.fail_open += 1;
             }
         }
         return;
     };
     state.slots_failures = 0;
+    state.last_usage = Some((Instant::now(), usage));
+    let (pool, used) = (usage.pool, usage.used);
     let i = 0; // FIFO: removed waiters shift down into slot `i`, so it never moves
     while i < state.queue.len() {
         let (seq, prompt, reserve, family, arrived) = {
@@ -682,6 +772,7 @@ async fn try_pass(state: &mut Admissions, coord: &Arc<Coordinator>) {
             }
             Outcome::Overflow => {
                 let waiter = state.queue.remove(i);
+                state.counters.overflow_400 += 1;
                 info!(
                     "admission: seq {seq} ({family}) overflow: prompt {} >= pool {pool}",
                     waiter.prompt
@@ -693,6 +784,7 @@ async fn try_pass(state: &mut Admissions, coord: &Arc<Coordinator>) {
             }
             Outcome::Retry { need } => {
                 let waiter = state.queue.remove(i);
+                state.counters.retry_429 += 1;
                 warn!(
                     "admission: seq {seq} ({family}) hold expired after {held:?}: prompt {prompt}, need {need}, free {free}/{pool}"
                 );
@@ -701,12 +793,27 @@ async fn try_pass(state: &mut Admissions, coord: &Arc<Coordinator>) {
             Outcome::Admit { need, rewrite } => {
                 let waiter = state.queue.remove(i);
                 state.active.push((waiter.seq, need));
-                debug!(
-                    "admission: seq {seq} ({family}) admitted: need {need}, free {free}/{pool}{}",
-                    rewrite
-                        .map(|value| format!(", max_tokens clamped to {value}"))
-                        .unwrap_or_default()
-                );
+                state.counters.admitted += 1;
+                if rewrite.is_some() {
+                    state.counters.clamped += 1;
+                }
+                if waiter.holding {
+                    // The wait ended well: worth an info line (the hold saved the request).
+                    state.counters.admitted_after_hold += 1;
+                    info!(
+                        "admission: seq {seq} ({family}) admitted after {held:?} hold: need {need}, free {free}/{pool}{}",
+                        rewrite
+                            .map(|value| format!(", max_tokens clamped to {value}"))
+                            .unwrap_or_default()
+                    );
+                } else {
+                    debug!(
+                        "admission: seq {seq} ({family}) admitted: need {need}, free {free}/{pool}{}",
+                        rewrite
+                            .map(|value| format!(", max_tokens clamped to {value}"))
+                            .unwrap_or_default()
+                    );
+                }
                 let _ = waiter.reply.send(Decision::Admit { rewrite });
             }
         }
@@ -719,6 +826,7 @@ async fn handle(coord: Arc<Coordinator>, req: Request<Incoming>) -> Response<Res
     let query = req.uri().query().unwrap_or_default().to_owned();
     let family = gated(req.method(), &path);
     if !authorized(&coord, &req) {
+        debug!("coordinator: 401 for {path} (no or wrong API key)");
         let family = family.unwrap_or(Family::Chat);
         return error_response(
             StatusCode::UNAUTHORIZED,
@@ -726,10 +834,39 @@ async fn handle(coord: Arc<Coordinator>, req: Request<Incoming>) -> Response<Res
             None,
         );
     }
+    // The coordinator's own endpoint, never forwarded (llama-server has no `/admission`):
+    // answered from the admission loop's state without touching llama-server, so polling
+    // `kachelctl status` cannot wake a sleeping model.
+    if *req.method() == Method::GET && path == "/admission" {
+        return admission_stats_response(coord).await;
+    }
     let Some(family) = family else {
         return forward_untouched(coord, req, path, query).await;
     };
     gated_request(coord, family, req, path, query).await
+}
+
+/// `GET /admission`: the admission loop owns the queue and counters and answers via `Cmd::Stats`.
+/// If the loop is not running (shutting down), 503 — never forwarded, so no fallback exists.
+async fn admission_stats_response(coord: Arc<Coordinator>) -> Response<RespBody> {
+    let (tx, rx) = oneshot::channel();
+    if coord.cmds.send(Cmd::Stats(tx)).is_err() {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": { "message": "the admission loop is not running", "type": "server_error", "code": Value::Null } }),
+            None,
+        );
+    }
+    // The loop answers between passes; every await inside a pass is bounded (INTERNAL_TIMEOUT),
+    // so this cannot hang longer than one `/slots` read.
+    match rx.await.ok().and_then(|stats| serde_json::to_value(stats).ok()) {
+        Some(value) => error_response(StatusCode::OK, value, None),
+        None => error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": { "message": "the admission loop stopped answering", "type": "server_error", "code": Value::Null } }),
+            None,
+        ),
+    }
 }
 
 fn authorized(coord: &Coordinator, req: &Request<Incoming>) -> bool {

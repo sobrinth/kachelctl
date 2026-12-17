@@ -64,6 +64,11 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
             }
             out.insert("metrics".into(), summarize(&metrics));
         }
+        // The admission coordinator's own endpoint: answered without touching llama-server,
+        // so polling status cannot wake a sleeping model either. Absent when the proxy is off.
+        if let Some(admission) = client.json("/admission").await {
+            out.insert("admission".into(), admission);
+        }
     }
     let unit = crate::background::unit_state();
     if unit != "inactive" {
@@ -130,6 +135,42 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
         }
         if let Some(slots) = o.get("slots") {
             println!("slots    {} busy of {}", slots["busy"], slots["total"]);
+        }
+        if let Some(adm) = o.get("admission") {
+            let g = |k: &str| adm.get(k).and_then(Value::as_u64).unwrap_or(0);
+            let c = |k: &str| {
+                adm.get("counters")
+                    .and_then(|c| c.get(k))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+            };
+            println!(
+                "admission on (hold {}s): {} waiting, {} in flight ({} tokens reserved); since start: {} admitted ({} after hold, {} clamped), {} 429, {} overflow, {} fail-open",
+                g("hold_secs"),
+                g("queue"),
+                g("active"),
+                g("active_tokens"),
+                c("admitted"),
+                c("admitted_after_hold"),
+                c("clamped"),
+                c("retry_429"),
+                c("overflow_400"),
+                c("fail_open"),
+            );
+            // Pool numbers come from the last admission pass (the queue never waited: nothing
+            // read /slots, so they are absent or old — say how old rather than hiding them).
+            if let (Some(pool), Some(used), Some(idle)) = (
+                adm.get("pool").and_then(Value::as_u64),
+                adm.get("used").and_then(Value::as_u64),
+                adm.get("idle_cache").and_then(Value::as_u64),
+            ) {
+                println!(
+                    "         pool {pool}: {used} used (processing), {idle} idle cache (evictable), snapshot {}s ago",
+                    adm.get("snapshot_age_secs")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                );
+            }
         }
         if let Some(m) = o.get("metrics") {
             let f = |k: &str| m.get(k).and_then(Value::as_f64);
