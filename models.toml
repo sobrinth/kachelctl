@@ -63,7 +63,10 @@ reasoning-effort = "low"   # Qwen4 template: low | high | xhigh | off; template 
 description = "qwen4 with 256k context for agent harnesses and long documents: 2 parallel requests"
 inherits = "qwen4"
 # 2 slots share one unified 256k KV pool, so one long session plus subagents fit. Clients should know the limit
-# (opencode: limit.context) so they compact in time. No MTP: at 256k its draft context takes VRAM from the cache, and
+# (opencode: limit.context) so they compact in time. Only one full-context request may run at a time: on 2026-12-17
+# opencode's background compaction sent a full copy (~137k) next to the step request (~137k) and the server killed
+# a slot ("Context size has been exceeded"); client fix: compaction.background = false. See docs/agents.md.
+# No MTP: at 256k its draft context takes VRAM from the cache, and
 # after a 170k prompt it was slower (102 vs 106 tok/s, 2026-12-17). Peak 14.9 GB with
 # 170k + 52k running at once.
 capabilities = { context = 262144 }

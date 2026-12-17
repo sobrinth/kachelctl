@@ -16,7 +16,7 @@ kachelctl stop                   # when done (idle sleep frees the GPU after 15 
 | Anthropic base URL | `http://127.0.0.1:8642` (`/v1/messages`) |
 | API key | any string (a key is only checked if `server.api_key_file` is set) |
 | model name | anything works on a single-model server; use the id (`qwen4-agent`) so the router (`serve --router`) can pick the model |
-| context window | 262144 tokens, shared by both slots (tell the client, so it compacts in time) |
+| context window | 262144 tokens, shared by both slots (tell the client, so it compacts in time; never two full-context requests at once, see below) |
 | tool calls | yes, also several in one response (`parallel_tool_calls`) |
 | reasoning | returned separately (`reasoning_content`, Anthropic `thinking` blocks); sending it back is optional |
 | reasoning effort | `low` (default), `high`, `xhigh`, `none`; `minimal`/`medium` → low, `max` → xhigh (see below) |
@@ -31,6 +31,7 @@ generation and subagents next to the main loop).
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "compaction": { "auto": true, "buffer": "25%", "keep": { "tokens": 15000 }, "background": false },
   "provider": {
     "kachel": {
       "npm": "@ai-sdk/openai-compatible",
@@ -49,6 +50,9 @@ generation and subagents next to the main loop).
   "model": "kachel/qwen4-agent"
 }
 ```
+
+`background: false` is not cosmetic: with the shared KV pool, background compaction sends a second full-context
+request next to the running step and overflows it (2026-12-17, see below).
 
 `opencode run --auto "…"` runs one task non-interactively; `opencode` alone opens the TUI.
 
@@ -100,8 +104,24 @@ Measured 2026-12-17 (Unsloth build, q8_0 KV, MoE cache):
 The two slots share one KV pool (`kv-unified`): one long session plus short side requests fit, two sessions both near
 the limit do not. Older layouts and their numbers: [tuning log](tuning/qwen4.md).
 
+## Compaction and the shared pool (2026-12-17)
+
+Long opencode sessions against a 2-slot profile failed repeatedly with `Context size has been exceeded.` (HTTP 500;
+the server kills a slot to free space). Cause: opencode's **background compaction** (on by default) starts the
+summary ~60k tokens before the threshold and sends the whole conversation as a second full-context request while the
+step request is still running. With `buffer = 25%` the threshold is 196,608, so at ~136,600 tokens the summary copy
+(~137k) lands next to the step (~137k): 274k into a 256k pool. llama-server has no per-request slot pinning (it
+picks the cache-similar slot among free ones, LRU otherwise), so the two requests just share the pool until it
+overflows; opencode logs it as `background compaction failed … Context size has been exceeded`.
+
+Fix (client side, both slots stay usable): `"compaction": { "background": false }` in opencode.json — compaction
+then runs in the foreground at the next safe point, serialized after the step. The setting is global (the
+provider-level `compaction` only takes `type: "summary" | "native"`). Trade-off: the session pauses while the
+summary is written. What remains: two sessions both near the limit, or a subagent that grows into the headroom, can
+still overflow — for those, run a 1-slot profile instead (`parallel = 1`).
+
 ## Not tested
 
 - Thinking level for agent quality: `low` keeps steps fast (most steps think < 100 characters). Whether `high` plans
   better on real tasks needs real tasks; a harness can send `reasoning_effort: "high"` per request.
-- Hermes; long interactive opencode sessions (compaction at the context limit).
+- Hermes.
