@@ -108,16 +108,22 @@ impl Lock {
         Ok(lock)
     }
 
-    /// Writes the lock atomically (temp file + rename).
+    /// Writes the lock atomically (temp file + rename). A symlinked lock (e.g. into a dotfiles repo) stays a
+    /// link: the rename happens next to the file it points to.
     pub fn save(&self, path: &Path) -> Result<()> {
         let text = toml::to_string_pretty(self)?;
-        let tmp = path.with_extension("lock.tmp");
         let write_err = |source| Error::Write {
             path: path.to_owned(),
             source,
         };
+        let target = match fs::canonicalize(path) {
+            Ok(target) => target,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_owned(),
+            Err(e) => return Err(write_err(e)),
+        };
+        let tmp = target.with_extension("lock.tmp");
         fs::write(&tmp, text).map_err(write_err)?;
-        fs::rename(&tmp, path).map_err(write_err)
+        fs::rename(&tmp, &target).map_err(write_err)
     }
 }
 
@@ -213,6 +219,28 @@ mod location_tests {
         );
         assert!(matches!(cfg.build_location("new"), Err(Error::NotPinned(_))));
         assert!(matches!(cfg.build_location("nope"), Err(Error::NoSuchBuild(_))));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_a_symlinked_lock_a_link() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("kachel-lock-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("dotfiles"))?;
+        let real = dir.join("dotfiles").join(LOCK_FILE);
+        let link = dir.join(LOCK_FILE);
+        Lock::default().save(&real)?;
+        std::os::unix::fs::symlink(&real, &link)?;
+
+        Lock::default().save(&link)?;
+        assert!(
+            fs::symlink_metadata(&link)?.file_type().is_symlink(),
+            "the link was replaced"
+        );
+        assert!(Lock::load(&real).is_ok());
+        assert!(!dir.join("kachel.lock.tmp").exists() && !dir.join("dotfiles/kachel.lock.tmp").exists());
+        fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

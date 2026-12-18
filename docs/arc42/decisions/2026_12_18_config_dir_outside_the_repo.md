@@ -49,3 +49,5 @@ moved the workload with it.
 - Changing `prompts/` now means a reinstall and changes `prompts_sha` as before.
 - Follow-up: the config files carry no kachelctl version yet. A config written for a newer kachelctl fails to parse
   with an unknown-field error rather than a clear "needs kachelctl ≥ X" message.
+- The files in the config dir may be symlinks (e.g. into a dotfiles repo). kachelctl writes through them: `bench
+  --apply` edits `models.toml` in place, and the lock's atomic save renames next to the file the link points to.
