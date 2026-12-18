@@ -16,7 +16,7 @@
 #
 # Stops the running server and starts it again at the end (with its models.toml config). Refuses while a request is
 # running (--force overrides), but an agent session between two requests looks idle: do not run it from a session that
-# this server serves. Results: bench/<model>.jsonl; gate numbers: the summary at the end.
+# this server serves. Results: <config dir>/bench/<model>.jsonl; gate numbers: the summary at the end.
 #
 # Usage: scripts/tune-context.sh [--plan] [--yes] [--force]      --plan only prints the cells and their estimate
 #        CELLS="262144:40:2048 262144:40:1024" scripts/tune-context.sh
@@ -29,8 +29,8 @@ URL=http://127.0.0.1:8642           # the normal server, only to see whether it 
 TEST_PORT=${TEST_PORT:-8652}       # everything here is measured on this port, out of reach of the normal clients
 MIN_FREE=${MIN_FREE:-500}          # MiB of VRAM that must stay free at the gate's peak (desktop included)
 CORPUS_DIR=${CORPUS_DIR:-$HOME/.local/src/llama.cpp/src}   # long, non-repeating text (repeats would feed ngram-mod)
-cd "$(dirname "$0")/.."
-HISTORY=bench/$MODEL.jsonl
+CONFIG=${KACHEL_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/kachelctl}   # the live config (harness.toml, bench/)
+HISTORY=$CONFIG/bench/$MODEL.jsonl
 
 log() { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
@@ -96,9 +96,9 @@ kachelctl stop || true
 # Same config with another port: a client that keeps working in the background (opencode serve) otherwise sends its
 # requests into the measurement as soon as a server answers on the normal port (2026-12-16: half the speed).
 mkdir "$OUT/config"
-ln -s "$PWD"/* "$OUT/config/"
+ln -s "$CONFIG"/* "$OUT/config/"
 rm "$OUT/config/harness.toml"
-sed -E "s/^port = [0-9]+/port = $TEST_PORT/" harness.toml > "$OUT/config/harness.toml"
+sed -E "s/^port = [0-9]+/port = $TEST_PORT/" "$CONFIG/harness.toml" > "$OUT/config/harness.toml"
 grep -q "^port = $TEST_PORT" "$OUT/config/harness.toml" || fail "no port setting found in harness.toml"
 export KACHEL_CONFIG_DIR=$OUT/config
 URL=http://127.0.0.1:$TEST_PORT

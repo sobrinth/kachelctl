@@ -7,7 +7,7 @@ Status: accepted
 Model files are large (tens to hundreds of GB) and re-downloadable. Most tools (llama.cpp `-hf`, llamactl,
 llamastash, RamaLama) use the Hugging Face cache layout (`blobs/`, `snapshots/<rev>/`, `refs/`), which dedupes files
 and lets `llama -hf`/`--cache-list` find them. The owner wants models in `~/models`. `/home` is btrfs with zstd
-compression. The restic backup (`/etc/restic/paths`) covers only irreplaceable data.
+compression. The system backup covers only irreplaceable data.
 
 ## Decision Drivers
 
@@ -28,7 +28,7 @@ compression. The restic backup (`/etc/restic/paths`) covers only irreplaceable d
 - Use the flat layout `~/models/<org>/<repo>/<path as in the repo>`, pinned and verified by `kachel.lock`.
 - `~/models` has btrfs compression switched off (`btrfs property set ~/models compression none`, done 2026-12-14).
   Checksums stay on.
-- `~/models` is **not** backed up (it is not in `/etc/restic/paths`, by design). Recovery is `kachelctl pull`.
+- `~/models` is **not** backed up (it is excluded from the system backup, by design). Recovery is `kachelctl pull`.
 
 ## Consequences
 

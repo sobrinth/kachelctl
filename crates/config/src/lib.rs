@@ -36,7 +36,8 @@ pub enum Error {
     },
     #[error(
         "no {HARNESS_FILE} + {MODELS_FILE} in {start}, its parents or ~/.config/kachelctl \
-         (use --config-dir, or symlink ~/.config/kachelctl to the repo)"
+         (use --config-dir, or start from the repo's examples/: \
+         mkdir -p ~/.config/kachelctl && cp examples/*.toml ~/.config/kachelctl/)"
     )]
     NotFound { start: PathBuf },
     #[error("unknown model `{id}` (known: {})", known.join(", "))]
@@ -140,7 +141,7 @@ impl Config {
     }
 
     /// Uses `explicit` if given, else the nearest directory from `start` upwards with both files,
-    /// else [`user_config_dir`] (typically a symlink to the repo, for use from anywhere).
+    /// else [`user_config_dir`] (the live config, outside the repo).
     pub fn discover(explicit: Option<&Path>, start: &Path) -> Result<Self> {
         if let Some(dir) = explicit {
             return Config::load(dir);

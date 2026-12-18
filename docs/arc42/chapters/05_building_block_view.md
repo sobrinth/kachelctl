@@ -3,17 +3,22 @@
 ## Level 1: repository and files
 
 ```
-local-llm/                      (git; backed up via remote, see chapter 7)
+local-llm/                      (git: the tool, examples and docs)
+├── crates/                     the Rust workspace (below)
+├── examples/                   harness.toml + models.toml of the reference machine: the starting config
+├── prompts/                    fixed workloads, compiled into kachelctl: speed prompts, long.md (frozen), quality suite
+├── scripts/                    tuning experiments (bash, drive kachelctl)
+├── docs/arc42/                 this documentation
+├── docs/tuning/                tuning results of the reference machine, history/ = its bench history
+└── CHECKLIST.md                setup and usage walkthrough
+
+~/.config/kachelctl/            the live config (ADR config dir outside the repo), versioned separately
 ├── harness.toml                machine settings: paths, port, CUDA arch, threads, fit target, builds
 ├── models.toml                 model registry: sources, files, capabilities, flags, variants
 ├── kachel.lock                 generated: llama.cpp commits + toolchain, HF revisions + sha256
 ├── bench/<model>.jsonl         benchmark history (with build id and machine context)
 ├── templates/                  optional chat-template overrides (.jinja), referenced from models.toml
-├── crates/                     the Rust workspace (below)
-├── docs/arc42/                 this documentation
-├── prompts/                    fixed workloads: speed prompts, long.md (frozen), the quality prompt suite
-└── CHECKLIST.md                setup and usage walkthrough
-
+└── prompts/                    optional: replaces the built-in workload
 ~/.local/share/kachelctl/builds/<name>-<commit>/   llama.cpp build per commit (bin/, build-info.toml)
 ~/.local/share/kachelctl/builds/.work/<name>/      worktree + cmake tree per build name (incremental)
 ~/.local/src/llama.cpp/                            llama.cpp git checkout (shared)

@@ -3,44 +3,39 @@
 ## Single host
 
 ```
-workstation (CachyOS, RTX 5070 Ti, 128 GB RAM)
+workstation (reference: RTX 5070 Ti 16 GB, 128 GB RAM, Arch-based Linux)
 │
-├── user session (dsb)
-│   ├── kachelctl serve            foreground today; later systemd --user unit
-│   │   └── llama-server :8642     bound to 127.0.0.1
+├── user session
+│   ├── kachelctl serve            foreground, or a transient systemd --user unit (`kachelctl start`)
+│   │   ├── admission coordinator :8642   bound to 127.0.0.1 ([server.proxy])
+│   │   └── llama-server :8643     internal port
 │   │       └── (router mode) llama-server children on internal ports
-│   └── clients: browser, Hermes, agents → http://127.0.0.1:8642
+│   └── clients: browser, agent harnesses → http://127.0.0.1:8642
 │
-├── /home (btrfs on LUKS, compress=zstd:1)
-│   ├── ~/Projects/local-llm       repo
-│   ├── ~/models                   compression=none (set 2026-12-14), not backed up
-│   ├── ~/.local/src/llama.cpp     checkout, not backed up
-│   └── ~/.local/share/kachelctl   builds per commit, not backed up
-└── / (snapper snapshots of root only; /home is not snapshotted)
+└── home directory
+    ├── ~/.config/kachelctl        the live config: harness.toml, models.toml, kachel.lock, bench/ history
+    ├── <clone of this repo>       kachelctl source, examples/, docs
+    ├── ~/models                   model files (on btrfs: compression off), not backed up
+    ├── ~/.local/src/llama.cpp     checkout, not backed up
+    └── ~/.local/share/kachelctl   builds per commit, not backed up
 ```
 
 ## Network
 
 - **Default:** `127.0.0.1:8642`, no API key needed.
-- **LAN or other devices:** bind `0.0.0.0` **only together with** `api_key` in `harness.toml`. *Unverified:* whether
-  `--api-key` also protects `/metrics` and `/slots`. Test this before exposing them.
-- **Remote** (e.g. estera or other hosts): out of scope. If ever needed, put it behind the existing Traefik with auth
-  instead of exposing llama-server directly.
+- **LAN or other devices:** bind `0.0.0.0` **only together with** `api_key_file` in `harness.toml` (`serve` refuses
+  otherwise). *Unverified:* whether `--api-key` also protects `/metrics` and `/slots`. Test this before exposing them.
+- **Remote:** out of scope. If ever needed, put it behind a reverse proxy with auth instead of exposing llama-server
+  directly.
 
 ## Backups
-
-The system backup is restic (`restic-backup.timer`, daily, to Infomaniak Swiss Backup, `--exclude-caches`). Its path
-list (`/etc/restic/paths`) is deliberately small: irreplaceable or hard-to-rebuild data only.
 
 | Data | Backed up? | Recovery |
 |---|---|---|
 | `~/models` (tens to hundreds of GB) | **no, intended** | `kachelctl pull` re-downloads exactly the locked revisions, verified by sha256 |
 | llama.cpp checkout and builds | no, intended | `kachelctl build` rebuilds the locked commit |
-| **this repo** (config, lock, bench history, docs) | **not yet** | **needs a remote (preferred) or a restic path; see open point below** |
+| **the config dir** (config, lock, bench history) | **yes** | the only non-rebuildable part: keep it in git (e.g. a dotfiles repo) |
 | generated state (`~/.local/state/kachelctl`) | no | regenerated |
-
-The repo is small and the only non-rebuildable part. It should get a git remote (private GitHub repo, matching the
-other projects), or be added to `/etc/restic/paths`.
 
 ## systemd
 

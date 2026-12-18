@@ -1,5 +1,8 @@
 # Local Qwen4 with llama.cpp: checklist
 
+A walkthrough on the reference machine. Commands are for Arch (pacman) and fish; on other systems install the same
+packages your way. Numbers are from this machine.
+
 **Machine:** Ryzen 9 7950X3D (16C/32T, AVX-512) · 128 GB RAM · RTX 5070 Ti 16 GB (Blackwell, sm_120) · CachyOS · NVIDIA driver 620.
 
 **Model:** Qwen4-35B-A3B, released 2026-12-04 under Apache-2.0. It is a mixture-of-experts (MoE) model: 35B parameters in total, but only about 3B are active per token. It is a hybrid thinking model (thinking can be switched on and off), has a context window of up to 1M tokens, and adds a 20B "n-gram/engram" embedding table and a multi-token-prediction (MTP) head.
@@ -7,14 +10,17 @@
 **Why llama.cpp:** in the 4-bit Unsloth quant (`UD-Q4_K_XL`) the model is 36 GB, which does not fit in 16 GB of VRAM. llama.cpp can split each layer: attention and the shared expert run on the GPU, some of the routed experts sit in RAM and run on the CPU, and the 11.5 GB n-gram table is memory-mapped from disk. Because only about 3B parameters are active per token, the CPU share stays fast enough. vLLM and other GPU-only servers would need the whole model in VRAM.
 
 ```
-local-llm/
-├── CHECKLIST.md          ← this file
-├── harness.toml          ← machine: models dir, server host/port, llama.cpp builds, router
-├── models.toml           ← one entry per model/mode (source, context, split, sampling, thinking)
-├── kachel.lock           ← pinned llama.cpp commit + toolchain, model file revisions + sha256 (tool-written)
-├── crates/               ← kachelctl (Rust)
-├── bench/<model>.jsonl   ← measurement history (kachelctl bench / quality), with build and machine context
-└── prompts/              ← fixed workloads: speed prompts, long.md, the quality prompt suite
+local-llm/                          (this repo)
+├── CHECKLIST.md                    ← this file
+├── crates/                         ← kachelctl (Rust)
+├── examples/                       ← harness.toml + models.toml to start from
+└── prompts/                        ← fixed workloads (built into kachelctl): speed prompts, long.md, the quality suite
+
+~/.config/kachelctl/                (your config, keep it in git, e.g. in your dotfiles)
+├── harness.toml                    ← machine: models dir, server host/port, llama.cpp builds, router
+├── models.toml                     ← one entry per model/mode (source, context, split, sampling, thinking)
+├── kachel.lock                     ← pinned llama.cpp commit + toolchain, model file revisions + sha256 (tool-written)
+└── bench/<model>.jsonl             ← measurement history (kachelctl bench / quality), with build and machine context
 ```
 
 ---
@@ -26,11 +32,14 @@ local-llm/
   sudo pacman -S cuda
   ```
   It installs to `/opt/cuda`. `kachelctl build` puts it first in `PATH` and passes the host compiler from `harness.toml` (`host_compiler`, the `NVCC_CCBIN` of the cuda package), so you don't need to change your shell config.
-- [ ] Install kachelctl (Rust toolchain needed) and make it find its config from anywhere:
+- [ ] Install kachelctl (Rust toolchain needed) and create your config from the examples:
   ```fish
   cargo install --path crates/kachelctl
-  ln -s ~/Projects/local-llm ~/.config/kachelctl
+  mkdir -p ~/.config/kachelctl
+  cp examples/harness.toml examples/models.toml ~/.config/kachelctl/
   ```
+  Edit `~/.config/kachelctl/harness.toml` for your machine (`threads`, `CMAKE_CUDA_ARCHITECTURES`, `cuda_home`,
+  `host_compiler`). `kachel.lock` and `bench/` appear there once you build, pull and bench.
   Reinstall after every change to `crates/` (`kachelctl doctor` warns when the installed binary is stale).
 - [ ] Shell completion (fish; completes model ids and builds from the config):
   ```fish
@@ -48,7 +57,7 @@ local-llm/
   - Clones to `~/.local/src/llama.cpp` if needed and builds the commit pinned in `kachel.lock` into `~/.local/share/kachelctl/builds/<name>-<commit>/bin`, with the cmake flags from `harness.toml`: `GGML_CUDA=ON`, `CMAKE_CUDA_ARCHITECTURES=120` (the RTX 50xx architecture), `GGML_NATIVE=ON` (Zen 4 / AVX-512, which matters for the experts that run on the CPU).
 - [ ] Check: `kachelctl doctor` (driver, nvcc, GPU, build commit, the build sees the 5070 Ti).
 - Qwen4 uses the `unsloth` build: `kachelctl build --build unsloth` (`--update` for the newest release, `--ref <release tag>`).
-- Updating later: `kachelctl build --update` (newest master), `--ref b12345` (a tag or commit), `--pr <number>` (a pull request). The lock records the commit; roll back with `git checkout kachel.lock && kachelctl build` (old builds are reused, not recompiled). Scripts get the pinned binaries from `kachelctl bin`.
+- Updating later: `kachelctl build --update` (newest master), `--ref b12345` (a tag or commit), `--pr <number>` (a pull request). The lock records the commit; roll back with `git checkout kachel.lock && kachelctl build` in the config dir (old builds are reused, not recompiled). Scripts get the pinned binaries from `kachelctl bin`.
 
 ## 3. Download the model into ~/models
 
@@ -77,7 +86,7 @@ local-llm/
 - Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-agent"`, `kachelctl ask -m qwen4-agent`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
 - Terminal chat without a server: `kachelctl run qwen4` (llama-cli with the same settings).
 - Server in the background: `kachelctl start [model]` (returns once loaded), `kachelctl stop`, `kachelctl logs -f`. With idle sleep it can simply keep running.
-- SillyTavern (outside this repo): `~/.local/share/sillytavern` (git clone of the `release` branch, 127.0.0.1:8643, next to kachelctl's 8642 for the same reason: no common default port), user unit `systemctl --user start|stop sillytavern`. Connection: Chat Completion → Custom (OpenAI-compatible) `http://127.0.0.1:8642/v1`, function calling on. Web search: Extension-WebSearch (in `data/default-user/extensions`) with source SearXNG = docker container `searxng` on 127.0.0.1:8644 (config `~/.local/share/searxng/settings.yml`, owned by the container user: edit with `docker exec searxng vi /etc/searxng/settings.yml`; JSON format enabled). Update: `git pull` + `npm install --omit=dev` in the ST dir, `docker pull searxng/searxng` + recreate the container.
+- SillyTavern or any other OpenAI-compatible frontend: Chat Completion → Custom (OpenAI-compatible) `http://127.0.0.1:8642/v1`, function calling on. Run it on another port than 8642.
 - Agent harness (opencode, Hermes, …): `kachelctl start qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
 - Idle sleep is on (`sleep-idle-seconds = 900` in `harness.toml [args]`): after 15 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
@@ -87,7 +96,7 @@ local-llm/
 
 Results so far: [docs/tuning/qwen4.md](docs/tuning/qwen4.md). The values in `models.toml` come from there.
 
-Every measurement goes to `bench/<model>.jsonl` with the llama.cpp commit, the resolved args and the machine state (driver, CUDA package, governor, X3D mode, …), and is compared with the last comparable run. `kachelctl bench <model> --history` lists them. Commit the history with the config.
+Every measurement goes to `bench/<model>.jsonl` with the llama.cpp commit, the resolved args and the machine state (driver, CUDA package, governor, X3D mode, …), and is compared with the last comparable run. `kachelctl bench <model> --history` lists them. Commit the history with the config (in the config dir).
 
 - `kachelctl bench [model]`: starts the model as `serve` would, measures prose and code generation (3 reps, fixed prompts), prompt speed on a ~4k-token text, prompt-cache reuse, MTP acceptance, load time and VRAM. About 1 minute per variant. Stop the server and close the browser first.
 - `kachelctl bench qwen4 --sweep n-cpu-moe=29..33 --apply`: one server per value, the model as configured first as the baseline; a variant that does not load or crashes under load is reported as failed. `--apply` writes the winner into `models.toml` (only if it is more than 3% faster; comments are kept, review the diff and commit). Several `--sweep`s form a matrix, e.g. `--sweep ubatch-size=512,2048 --sweep batch-size=2048,4096`.

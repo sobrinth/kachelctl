@@ -50,3 +50,5 @@ build. sha256 is computed at `pull`/`verify`; `serve` only checks size and mtime
   entry; `from` is the release tag. Reason: Unsloth's fork publishes its merged tree only there, the commit is not in
   git and the release tag points to another tree. The sha256 comes from the GitHub API when the pin moves and is checked
   on every download. The archive stays in the work dir, but if the release is deleted a new machine cannot rebuild it.
+- 2026-12-18: "committed" means with the config dir (`~/.config/kachelctl`, versioned on its own), no longer in
+  this repo ([config dir ADR](2026_12_18_config_dir_outside_the_repo.md)).

@@ -12,7 +12,7 @@
 | Community (abliterated) models | medium | quality, provenance | Marked as `provenance = "community"`; sha256 pinned; used only on request |
 | hf-hub crate gaps (env vars ignored, Xet performance) | low | slow or failed downloads | Explicit token/cache config; fallback to `hf` CLI |
 | Rolling distro toolchain (gcc newer than nvcc supports) | medium | build fails after a system update | Use `NVCC_CCBIN` from Arch's cuda package; toolchain recorded in the lock; `doctor` checks it |
-| Repo not backed up | high until fixed | loss of config, lock, bench history | Git remote or restic path (chapter 7) |
+| Config dir not versioned | high until fixed | loss of config, lock, bench history | keep `~/.config/kachelctl` in git, e.g. a dotfiles repo (chapter 7) |
 
 ## Unverified assumptions (to test in phases 2–4)
 

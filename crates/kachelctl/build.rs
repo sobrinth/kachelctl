@@ -2,6 +2,7 @@
 //!
 //! KACHELCTL_GIT_COMMIT: full commit or empty (no git). KACHELCTL_GIT_DIRTY: "1" if the tool's sources
 //! (crates/, Cargo.toml, Cargo.lock) had uncommitted changes. KACHELCTL_VERSION: `0.1.0 (abc1234[-dirty])`.
+//! KACHELCTL_SOURCE_DIR: the repo the binary was built from.
 
 use std::path::Path;
 use std::process::Command;
@@ -47,4 +48,10 @@ fn main() {
         if dirty { "1" } else { "" }
     );
     println!("cargo:rustc-env=KACHELCTL_VERSION={version}");
+    // Where it was built from, so `doctor` can tell a stale install from any config dir.
+    let source = root
+        .canonicalize()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=KACHELCTL_SOURCE_DIR={source}");
 }

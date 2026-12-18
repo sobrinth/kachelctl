@@ -20,7 +20,6 @@ MODEL=${MODEL:-qwen4-abliterated-agent}
 NCMOE=${NCMOE:-28,30,31}
 MOECACHE=${MOECACHE:-0,1024,2048}
 CACHE_RAM=${CACHE_RAM:-16384}
-cd "$(dirname "$0")/.."
 
 log() { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
@@ -67,6 +66,6 @@ cat <<EOF
   Winners: highest tok/s within noise; record the VRAM column too — the cache eats
   exactly the headroom the fit_target_mib reserves, so re-run the concurrent test
   (scripts/tune-agent.sh step 3) before adopting anything with a nonzero cache.
-- Then: bench history in bench/$MODEL.jsonl, new section in docs/tuning/qwen4.md,
+- Then: bench history in ~/.config/kachelctl/bench/$MODEL.jsonl, new section in docs/tuning/qwen4.md,
   the args in models.toml, commit.
 EOF

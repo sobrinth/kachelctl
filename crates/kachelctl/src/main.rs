@@ -38,7 +38,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(version = env!("KACHELCTL_VERSION"), about = "Configure, start and supervise llama.cpp")]
 struct Cli {
-    /// Directory with harness.toml and models.toml [default: nearest one from the current directory up]
+    /// Directory with harness.toml and models.toml [default: nearest one from the cwd up, else ~/.config/kachelctl]
     #[arg(long, global = true, env = "KACHEL_CONFIG_DIR", value_name = "DIR")]
     config_dir: Option<PathBuf>,
     /// Machine-readable output on stdout

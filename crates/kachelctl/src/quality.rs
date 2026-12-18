@@ -319,34 +319,27 @@ fn find_reference(
     Ok(pick)
 }
 
-/// The fixed corpus: built once from local docs and code (prose and code, what the model is used for), then
+/// The fixed corpus: built once from the built-in docs and llama.cpp's code (prose and code, what the model is used for), then
 /// kept as is, so results stay comparable even when the sources change.
 fn corpus(cfg: &Config, dir: &Path) -> Result<PathBuf> {
     let path = dir.join("corpus.txt");
     if path.is_file() {
         return Ok(path);
     }
-    let src = config::expand_home(&cfg.harness.llama_cpp.src);
-    let mut sources: Vec<PathBuf> = std::fs::read_dir(cfg.dir.join("docs/arc42"))
+    // Prose: the built-in document prompts (architecture docs and the setup guide). Code: llama.cpp's own sources.
+    let mut text: String = ["cache-a.md", "cache-b.md", "long.md"]
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "md"))
+        .filter_map(crate::prompts::builtin)
         .collect();
-    sources.sort();
-    sources.push(cfg.dir.join("prompts/long.md"));
+    let src = config::expand_home(&cfg.harness.llama_cpp.src);
     for rel in [
         "docs/build.md",
         "tools/server/README.md",
         "src/llama-context.cpp",
         "common/fit.cpp",
     ] {
-        sources.push(src.join(rel));
-    }
-    let mut text = String::new();
-    for source in &sources {
-        match std::fs::read_to_string(source) {
+        let source = src.join(rel);
+        match std::fs::read_to_string(&source) {
             Ok(t) => text.push_str(&t),
             Err(e) => warn!("corpus: skipping {}: {e}", source.display()),
         }

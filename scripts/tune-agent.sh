@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tune an agent-profile model (default: qwen4-abliterated-agent): baseline + n-cpu-moe sweep on a
 # real server (bench), a two-concurrent-request load with VRAM peak, then the prompt suite.
-# Results land in bench/<model>.jsonl; the printout is the raw material for docs/tuning/qwen4.md.
+# Results land in <config dir>/bench/<model>.jsonl; the printout is the raw material for docs/tuning/qwen4.md.
 #
 # WARNING: kachelctl bench refuses to run while a llama process holds VRAM, so this stops the
 # running server first. If that server is the one an agent session is talking to, it dies.
@@ -14,7 +14,6 @@ set -euo pipefail
 MODEL=${MODEL:-qwen4-abliterated-agent}
 SWEEP=${SWEEP:-28,29,30,31}
 REPS=${REPS:-3}
-cd "$(dirname "$0")/.."
 
 log() { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
@@ -83,7 +82,7 @@ kachelctl quality "$MODEL" --prompts || echo ">>> quality failed: check the suit
 cat <<EOF
 
 === done — record it ===
-- bench history: bench/$MODEL.jsonl (concurrent numbers are NOT in there; add them by hand)
+- bench history: ~/.config/kachelctl/bench/$MODEL.jsonl (concurrent numbers are NOT in there; add them by hand)
 - docs/tuning/qwen4.md: new dated section at the top, table like the qwen4-abliterated-ud one
 - models.toml: replace the "not benched" comment on $MODEL with the measured numbers
   (adopted n-cpu-moe = highest that survived BOTH load and the concurrent test, plus context)

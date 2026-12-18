@@ -1,8 +1,11 @@
 # kachelctl: settings of this machine. Model settings live in models.toml.
 # Paths may start with ~/.
+#
+# Example from the reference machine (Ryzen 9 7950X3D, 128 GB RAM, RTX 5070 Ti 16 GB, Arch-based Linux).
+# Copy to ~/.config/kachelctl/ and adjust at least: threads, CMAKE_CUDA_ARCHITECTURES, cuda_home, host_compiler.
 
 models_dir = "~/models"          # flat store: <models_dir>/<org>/<repo>/<path in repo>
-default_model = "qwen4-abliterated-agent"   # `kachelctl serve` without a model
+default_model = "qwen4"            # `kachelctl serve` without a model
 
 [server]
 host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
@@ -37,7 +40,7 @@ models_max = 1                   # one 35B at a time: switching models unloads t
 
 # Machine-wide llama.cpp args, the lowest layer (models.toml [defaults.args] overrides them).
 [args]
-threads = 16                     # physical cores of the 7950X3D (CPU-held MoE experts)
+threads = 16                     # physical cores (CPU-held MoE experts); 16 on the 7950X3D
 sleep-idle-seconds = 900         # unload after 15 min idle: VRAM 13.5 GB -> 0.3 GB, next request ~7 s
 
 [llama_cpp]
@@ -45,8 +48,8 @@ src = "~/.local/src/llama.cpp"                     # shared checkout; builds use
 remote = "https://github.com/ggml-org/llama.cpp"
 track = "master"                                   # what `kachelctl build --update` follows
 builds_dir = "~/.local/share/kachelctl/builds"     # <name>-<commit>/bin, one dir per commit (cheap rollback)
-cuda_home = "/opt/cuda"
-host_compiler = "/usr/bin/g++"                     # = NVCC_CCBIN of Arch's cuda package
+cuda_home = "/opt/cuda"                            # Arch; usually /usr/local/cuda elsewhere
+host_compiler = "/usr/bin/g++"                     # a gcc nvcc supports (Arch: NVCC_CCBIN of the cuda package)
 
 # llama.cpp builds, pinned in kachel.lock. Models pick one with `build = "..."` (default "stable").
 # `bin = "<dir>"` instead of `cmake` uses an existing build as is (unmanaged, not pinned).
@@ -54,8 +57,8 @@ host_compiler = "/usr/bin/g++"                     # = NVCC_CCBIN of Arch's cuda
 cmake = [
   "-DCMAKE_BUILD_TYPE=Release",
   "-DGGML_CUDA=ON",
-  "-DCMAKE_CUDA_ARCHITECTURES=120",   # RTX 50xx (sm_120)
-  "-DGGML_NATIVE=ON",                 # Zen 4 AVX-512 for the CPU-side experts
+  "-DCMAKE_CUDA_ARCHITECTURES=120",   # RTX 50xx (sm_120); 89 = RTX 40xx, 86 = RTX 30xx
+  "-DGGML_NATIVE=ON",                 # tune for this CPU (AVX-512 on Zen 4) for the CPU-side experts
   "-DBUILD_SHARED_LIBS=OFF",          # binaries need only system libs, so per-commit dirs stay usable
 ]
 

@@ -1,5 +1,8 @@
 # kachelctl model registry.
 #
+# Example: Qwen4-35B-A3B tuned for a 16 GB GPU + 128 GB RAM (numbers and dates in the comments are from that
+# machine, see docs/tuning). On other hardware re-tune n-cpu-moe and moe-cache-mib with `kachelctl bench --sweep`.
+#
 # `args` are llama.cpp long flags without `--`: `key = value` -> `--key value`, `true` -> `--key`,
 # `false` -> `--no-key`, arrays repeat the flag. `kachelctl check` validates them against the build.
 # Layers, lowest first: harness.toml [args], [defaults.args], [families.<arch>.args] (arch read from the

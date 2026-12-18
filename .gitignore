@@ -7,3 +7,8 @@
 *.local.*
 # autotune: keep results (jsonl, summary, quality answers), not raw logs
 docs/tuning/**/*.log
+# a live config belongs in ~/.config/kachelctl (or --config-dir), not in the repo: examples/ has a template
+/harness.toml
+/models.toml
+/kachel.lock
+/bench/

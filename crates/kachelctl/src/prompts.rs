@@ -1,6 +1,5 @@
-//! The fixed prompt set (prompts/quality.toml): speed sections for `bench`, the suite for `quality --prompts`.
-
-use std::path::PathBuf;
+//! The fixed prompt set (prompts/quality.toml, built in): speed sections for `bench`, the suite for
+//! `quality --prompts`.
 
 use config::Config;
 use serde::Deserialize;
@@ -28,7 +27,7 @@ pub struct Fixed {
     #[serde(default)]
     pub texts: Vec<String>,
     /// A code file appended to the text (relative to prompts/).
-    pub file: Option<PathBuf>,
+    pub file: Option<String>,
     pub max_tokens: u32,
     #[serde(skip)]
     pub file_text: String,
@@ -59,8 +58,8 @@ impl Fixed {
 
 #[derive(Debug, Deserialize)]
 pub struct Cache {
-    pub doc_a: PathBuf,
-    pub doc_b: PathBuf,
+    pub doc_a: String,
+    pub doc_b: String,
     pub question: String,
     pub question_edited: String,
     pub follow_up: String,
@@ -73,7 +72,7 @@ pub struct Cache {
 
 #[derive(Debug, Deserialize)]
 pub struct Long {
-    pub file: PathBuf,
+    pub file: String,
     pub suffix: String,
     pub max_tokens: u32,
 }
@@ -84,7 +83,7 @@ pub struct SuitePrompt {
     pub think: Option<bool>,
     pub text: String,
     /// OpenAI tool definitions offered with the prompt (JSON file relative to prompts/).
-    pub tools: Option<PathBuf>,
+    pub tools: Option<String>,
     #[serde(default)]
     pub check: Check,
     #[serde(skip)]
@@ -105,29 +104,61 @@ pub struct Check {
     pub tool_calls: Vec<String>,
 }
 
+/// The default workload, built into the binary from the repo's `prompts/`, so every install measures the same
+/// thing wherever its config lives. A `prompts/` directory in the config dir replaces it as a whole.
+const BUILTIN: &[(&str, &str)] = &[
+    ("quality.toml", include_str!("../../../prompts/quality.toml")),
+    ("long.md", include_str!("../../../prompts/long.md")),
+    ("edit.rs", include_str!("../../../prompts/edit.rs")),
+    ("cache-a.md", include_str!("../../../prompts/cache-a.md")),
+    ("cache-b.md", include_str!("../../../prompts/cache-b.md")),
+    (
+        "agent-tools.json",
+        include_str!("../../../prompts/agent-tools.json"),
+    ),
+];
+
+/// A built-in prompt file by name.
+pub fn builtin(name: &str) -> Option<&'static str> {
+    BUILTIN.iter().find(|(n, _)| *n == name).map(|(_, text)| *text)
+}
+
 impl Prompts {
     pub fn load(cfg: &Config) -> Result<Self> {
         let dir = cfg.dir.join("prompts");
-        let path = dir.join("quality.toml");
-        let read = |p: &std::path::Path| {
-            std::fs::read_to_string(p).map_err(|source| Error::Io {
-                context: format!("reading {}", p.display()),
-                source,
-            })
+        let custom = dir.is_dir();
+        let name = |file: &str| {
+            if custom {
+                dir.join(file).display().to_string()
+            } else {
+                format!("built-in prompts/{file}")
+            }
         };
-        let mut prompts: Prompts =
-            toml::from_str(&read(&path)?).map_err(|e| Error::Refused(format!("{}: {e}", path.display())))?;
-        prompts.long_text = read(&dir.join(&prompts.long.file))?;
+        let read = |file: &str| -> Result<String> {
+            if custom {
+                let path = dir.join(file);
+                std::fs::read_to_string(&path).map_err(|source| Error::Io {
+                    context: format!("reading {}", path.display()),
+                    source,
+                })
+            } else {
+                builtin(file)
+                    .map(str::to_owned)
+                    .ok_or_else(|| Error::Refused(format!("{}: no such built-in file", name(file))))
+            }
+        };
+        let mut prompts: Prompts = toml::from_str(&read("quality.toml")?)
+            .map_err(|e| Error::Refused(format!("{}: {e}", name("quality.toml"))))?;
+        prompts.long_text = read(&prompts.long.file)?;
         if let Some(file) = &prompts.speed_edit.file {
-            prompts.speed_edit.file_text = read(&dir.join(file))?;
+            prompts.speed_edit.file_text = read(file)?;
         }
-        prompts.cache.text_a = read(&dir.join(&prompts.cache.doc_a))?;
-        prompts.cache.text_b = read(&dir.join(&prompts.cache.doc_b))?;
+        prompts.cache.text_a = read(&prompts.cache.doc_a)?;
+        prompts.cache.text_b = read(&prompts.cache.doc_b)?;
         for prompt in &mut prompts.suite {
             if let Some(file) = &prompt.tools {
-                let path = dir.join(file);
-                let tools = serde_json::from_str(&read(&path)?)
-                    .map_err(|e| Error::Refused(format!("{}: {e}", path.display())))?;
+                let tools = serde_json::from_str(&read(file)?)
+                    .map_err(|e| Error::Refused(format!("{}: {e}", name(file))))?;
                 prompt.tools_json = Some(tools);
             }
         }
@@ -160,5 +191,27 @@ impl Prompts {
         .map(String::as_str)
         .join("\n");
         hub::sha256_bytes(format!("{text}\n{}", c.max_tokens).as_bytes())[..12].to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_prompts_parse_and_reference_only_builtin_files()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let prompts: Prompts = toml::from_str(builtin("quality.toml").ok_or("no quality.toml")?)?;
+        let mut files = vec![
+            prompts.long.file.clone(),
+            prompts.cache.doc_a.clone(),
+            prompts.cache.doc_b.clone(),
+        ];
+        files.extend(prompts.speed_edit.file.clone());
+        files.extend(prompts.suite.iter().filter_map(|p| p.tools.clone()));
+        for file in files {
+            assert!(builtin(&file).is_some(), "{file} is referenced but not built in");
+        }
+        Ok(())
     }
 }

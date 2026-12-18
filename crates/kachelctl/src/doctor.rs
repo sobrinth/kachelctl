@@ -36,13 +36,13 @@ impl Report {
     }
 }
 
-/// Is this kachelctl binary built from the current source? Only checked when the config dir is the
-/// kachelctl repo (has `crates/kachelctl`); a separately distributed binary has nothing to compare to.
-fn check_self(r: &mut Report, cfg: &Config) {
+/// Is this kachelctl binary built from the current source? Only checked while the repo it was built from
+/// still exists (has `crates/kachelctl`); a separately distributed binary has nothing to compare to.
+fn check_self(r: &mut Report) {
     let version = env!("KACHELCTL_VERSION");
     let commit = env!("KACHELCTL_GIT_COMMIT");
     let dirty = !env!("KACHELCTL_GIT_DIRTY").is_empty();
-    let repo = &cfg.dir;
+    let repo = std::path::Path::new(env!("KACHELCTL_SOURCE_DIR"));
     if commit.is_empty() || !repo.join("crates/kachelctl").is_dir() {
         r.add(Level::Ok, "kachelctl.version", format!("kachelctl {version}"));
         return;
@@ -97,7 +97,7 @@ const BUSY_MIB: u64 = 256;
 
 pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
     let mut r = Report::default();
-    check_self(&mut r, cfg);
+    check_self(&mut r);
     let settings = &cfg.harness.llama_cpp;
     let host = crate::build::host_compiler(settings);
     let tools = tool_versions(&settings.cuda_home, host.as_deref());

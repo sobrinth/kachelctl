@@ -26,7 +26,7 @@ generation and subagents next to the main loop).
 
 ### opencode
 
-`~/.config/opencode/opencode.json` (in use with opencode 2.5.1, CachyOS package):
+`~/.config/opencode/opencode.json` (tested with opencode 2.5.1):
 
 ```json
 {
@@ -61,9 +61,9 @@ retryable 429 — never a killed slot — so the setting is now about latency, n
 
 ### Claude Code
 
-`claude-local [claude args]` (fish function, in the dotfiles: `hosts/imandir/home/.config/fish/conf.d/local-llm.fish`)
-starts Claude Code against the running server. It reads model id and context size from `/v1/models`, points every model
-alias and subagents at it and sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS`. Tried with Claude Code 2.1.346 on
+A small shell wrapper (`claude-local [claude args]`, kept in the author's dotfiles) starts Claude Code against the
+running server. It reads model id and context size from `/v1/models`, points every model alias and subagents at it
+and sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS`. Tried with Claude Code 2.1.346 on
 qwen4-abliterated-agent: one file-read task, correct, 5 s (2026-12-17).
 
 ## opencode, tried (2026-12-15)

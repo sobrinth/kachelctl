@@ -1,7 +1,7 @@
 # Tuning log: qwen4 (Qwen4-35B-A3B, Unsloth UD-Q4_K_XL)
 
 Newest first. This file holds the conclusions. Since 2026-12-15 every measurement is a record in
-[bench/qwen4.jsonl](../../bench/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
+[history/qwen4.jsonl](history/qwen4.jsonl) (`kachelctl bench qwen4 --history`); the phase 0 runs (autotune,
 kv-compare) live in `qwen4/<date>/`.
 
 ## 2026-12-17: Unsloth's llama.cpp fork, q8_0 KV, MTP and MoE cache for all qwen4 profiles
@@ -54,7 +54,7 @@ What each step gives (qwen4-abliterated-ud, 128k):
 ## 2026-12-16: MoE cache for qwen4-abliterated-ud (1 slot, 128k: decode ×2.2)
 
 The agent profile's result applied to the single-slot profile: `MODEL=qwen4-abliterated-ud scripts/tune-context.sh`, 3
-reps each ([history](../../bench/qwen4-abliterated-ud.jsonl)).
+reps each ([history](history/qwen4-abliterated-ud.jsonl)).
 
 | ctx / n-cpu-moe / moe-cache-mib | prose | code | edit | prompt | peak VRAM, load gate |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@ untested.
 
 ## 2026-12-16: 256k context for qwen4-abliterated-agent (KV on the GPU, all experts behind the MoE cache)
 
-`scripts/tune-context.sh`, 3 reps each ([history](../../bench/qwen4-abliterated-agent.jsonl)). "vs base" compares
+`scripts/tune-context.sh`, 3 reps each ([history](history/qwen4-abliterated-agent.jsonl)). "vs base" compares
 prose + code with the 96k baseline of the same run, because the runs differ by ~4%.
 
 | ctx / n-cpu-moe / moe-cache-mib | prose | code | edit | prompt | vs base | peak VRAM, load gate |
@@ -94,7 +94,7 @@ prose + code with the 96k baseline of the same run, because the runs differ by ~
 ## 2026-12-16: MoE weight cache for qwen4-abliterated-agent (decode +75%)
 
 `scripts/tune-serving.sh` against the agent config (2 slots, 96k): prompt-cache size, ubatch, then an
-n-cpu-moe × moe-cache-mib matrix, 3 reps each ([history](../../bench/qwen4-abliterated-agent.jsonl)). Decode
+n-cpu-moe × moe-cache-mib matrix, 3 reps each ([history](history/qwen4-abliterated-agent.jsonl)). Decode
 was bound by the CPU-resident experts; caching hot experts in VRAM beats static layer placement.
 
 | n-cpu-moe / moe-cache-mib | tg | code | edit | prompt | VRAM |
@@ -134,7 +134,7 @@ sparse-FA fallback question, KLD 0.033) is worth revisiting only if VRAM pressur
 tok/s. The sweep below stands as the record for static layer placement.*
 
 Agent profile of qwen4-abliterated-ud (`scripts/tune-agent.sh`; history in
-[bench/qwen4-abliterated-agent.jsonl](../../bench/qwen4-abliterated-agent.jsonl)), split sweep on a real server,
+[history/qwen4-abliterated-agent.jsonl](history/qwen4-abliterated-agent.jsonl)), split sweep on a real server,
 3 reps each:
 
 | n-cpu-moe | prose | code | edit | prompt | VRAM |
