@@ -3,7 +3,7 @@
 ## Level 1: repository and files
 
 ```
-local-llm/                      (git: the tool, examples and docs)
+kachelctl/                      (git: the tool, examples and docs)
 ├── crates/                     the Rust workspace (below)
 ├── examples/                   harness.toml + models.toml of the reference machine: the starting config
 ├── prompts/                    fixed workloads, compiled into kachelctl: speed prompts, long.md (frozen), quality suite

@@ -9,6 +9,7 @@ edition = "2024"
 publish = false
 authors = ["Dominik Baumann <hey@sobrinth.com>"]
 license = "MIT"
+repository = "https://github.com/sobrinth/kachelctl"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

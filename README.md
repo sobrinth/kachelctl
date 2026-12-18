@@ -116,7 +116,7 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
 ## Quick start
 
 ```sh
-git clone <this repo> && cd local-llm
+git clone https://github.com/sobrinth/kachelctl && cd kachelctl
 cargo install --path crates/kachelctl            # into ~/.cargo/bin (again after every update)
 
 mkdir -p ~/.config/kachelctl                     # your config lives here, not in the repo

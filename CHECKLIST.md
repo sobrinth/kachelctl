@@ -10,7 +10,7 @@ packages your way. Numbers are from this machine.
 **Why llama.cpp:** in the 4-bit Unsloth quant (`UD-Q4_K_XL`) the model is 36 GB, which does not fit in 16 GB of VRAM. llama.cpp can split each layer: attention and the shared expert run on the GPU, some of the routed experts sit in RAM and run on the CPU, and the 11.5 GB n-gram table is memory-mapped from disk. Because only about 3B parameters are active per token, the CPU share stays fast enough. vLLM and other GPU-only servers would need the whole model in VRAM.
 
 ```
-local-llm/                          (this repo)
+kachelctl/                          (this repo)
 ├── CHECKLIST.md                    ← this file
 ├── crates/                         ← kachelctl (Rust)
 ├── examples/                       ← harness.toml + models.toml to start from
