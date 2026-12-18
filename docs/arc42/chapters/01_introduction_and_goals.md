@@ -26,23 +26,23 @@ Running current open-weight models locally is mostly configuration work, and tha
 - **Model files change.** Hugging Face repos are re-uploaded (template fixes, new quants) without new names.
 - **Knowledge is scattered** across model cards, issues and forum posts, and gets lost once a working setup exists.
 
-Bash scripts (phase 0, the repo root) solve this for one model, but do not scale to many models, updates or
-verification.
+The bash scripts of phase 0 solved this for one model, but did not scale to many models, updates or verification;
+kachelctl replaced them.
 
 ## Quality goals
 
 | Priority | Goal | Meaning |
 |---|---|---|
-| 1 | **Reproducibility** | The same repo state produces the same llama.cpp build, the same model bytes and the same launch flags. |
+| 1 | **Reproducibility** | The same config dir (config + lock) produces the same llama.cpp build, the same model bytes and the same launch flags. |
 | 2 | **Stability** | Nothing changes unless the user asks: no auto-update, no hidden state, no "last used settings". |
 | 3 | **Extensibility** | New models, variants, llama.cpp builds and (later) engines are added through configuration. Qwen4 is just the first entry. |
 | 4 | **Transparency** | Every launch shows the exact command. Every number comes from a recorded measurement. |
-| 5 | **Operability** | Runs by hand today; later runs as a systemd user service without redesign. |
+| 5 | **Operability** | Runs in the foreground or as a systemd user unit (`start`), the same supervisor either way. |
 
 ## Stakeholders
 
 | Who | Expectation |
 |---|---|
-| Owner/operator (single user) | A setup that keeps working, is easy to extend, and is written in Rust in the owner's usual style. |
+| Owner/operator (single user) | A setup that keeps working, is easy to extend, and is written in Rust in the owner's usual style. Others can reuse the tool with their own config. |
 | API clients (Hermes, coding agents, OpenWebUI, editor plugins, later possibly aihub-core via LiteLLM) | A stable OpenAI-compatible endpoint: fixed port, stable model ids, `/health`, `/v1/models`, tool calls, `reasoning_content`. |
 | Future self | Decisions and their reasons written down (this documentation). |

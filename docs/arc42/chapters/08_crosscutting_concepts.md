@@ -17,6 +17,9 @@ Values are resolved from lowest to highest priority:
 7. Raw extra args after `--`, appended to the command line unvalidated (llama.cpp: for most flags the last occurrence wins; list flags such
    as `override-tensor` accumulate).
 
+Both files carry a top-level `version` (the config format); kachelctl checks it against the range it reads before
+parsing the rest (ADR config dir). The full, commented example is `examples/models.toml`.
+
 ```toml
 [defaults.args]
 jinja = true
@@ -34,14 +37,14 @@ min-p = 0.0
 description = "Qwen4-35B-A3B, Unsloth UD-Q4_K_XL, thinking on"
 source = { hf = "unsloth/Qwen4-35B-A3B-GGUF", include = ["UD-Q4_K_XL/*"] }
 files = ["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"]   # first = -m, others = --shard
-build = "stable"
-capabilities = { context = 65536, tools = true, reasoning = true, vision = false }
-args = { ctx-size = 65536, lazy-mode = "on", reasoning = "on" }
+build = "unsloth"
+capabilities = { context = 131072, tools = true, reasoning = true, vision = false }   # -> ctx-size
+args = { lazy-mode = "on", n-cpu-moe = 40, moe-cache-mib = 6144, reasoning = "on" }
 
 [models.qwen4-agent]
 inherits = "qwen4"
 capabilities = { context = 262144 }
-args = { parallel = 2, kv-unified = true }
+args = { parallel = 2, kv-unified = true, spec-type = "none", moe-cache-mib = 4608 }
 ```
 
 ## Flag validation
@@ -51,8 +54,8 @@ args = { parallel = 2, kv-unified = true }
 - The set of valid flags comes from `--help` of the **pinned** build (`--completion-bash` omits the `--no-*` forms). Unknown keys are an
   error in `check` and a warning on `serve`. Flags the target binary does not take (e.g. server-only flags for
   llama-cli) are dropped.
-- Value errors (bad enum, out of range) are not caught statically. `check --spawn` starts the binary with
-  `--version` plus the args as a smoke test.
+- Value errors (bad enum, out of range) are not caught statically; they show when the server starts (`serve
+  --dry-run` prints the command, `bench` reports a variant that fails to load).
 - Router INI keys must be known flags or preset-only keys (`load-on-startup`, `stop-timeout`). Unknown keys make
   llama-server abort, so harness-only data never goes into the INI.
 
@@ -67,7 +70,7 @@ args = { parallel = 2, kv-unified = true }
 `effort_aliases` (inherited, merged) maps reasoning-effort names the chat template rejects to ones it accepts, e.g.
 `medium = "low"`. Clients send OpenAI levels; an unknown level fails the request. On every start kachelctl reads the
 template from the GGUF, prepends the mapping as Jinja and passes the result as `--chat-template-file`
-(`~/.local/state/kachelctl/templates/<id>.jinja`): no template copy in the repo that could go stale.
+(`~/.local/state/kachelctl/templates/<id>.jinja`): no template copy in the config that could go stale.
 
 Later, an export to LiteLLM/aihub-core `model_info` (`max_input_tokens`, `supports_function_calling`, …) can be
 generated from the same data.
@@ -87,14 +90,24 @@ the effective chat template per model, so silent template changes in re-uploads 
 
 ## Process supervision
 
-- Children run in their own process group (`process-wrap`), so the whole tree is cleaned up.
+- Children run in their own process group (tokio `process_group` + `nix::killpg`), so the whole tree is cleaned up.
 - Signals are forwarded. Shutdown is graceful, with a timeout, then a kill.
 - Readiness is `/health` with a long timeout. A hung-backend watchdog (no progress while slots are busy) is optional
   for later.
+- In the background (`start`), systemd restarts a crashed server at most 3 times in 10 minutes.
+
+## Admission and idle sleep
+
+- Parallel slots share one KV pool. The admission coordinator in front of llama-server admits generation requests by
+  exact token count, holds what does not fit yet, and answers what can never fit with the API's own overflow error
+  ([ADR](../decisions/2026_12_17_kv_admission_coordinator.md)). It fails open: when unsure, it forwards unchanged.
+- `sleep-idle-seconds` unloads the model when idle. Nothing kachelctl polls may count as activity: `status` reads
+  `/props` and `/metrics`, never `/slots`, and the coordinator reads `/slots` only while requests wait.
 
 ## Security
 
-- Default bind is `127.0.0.1`. Non-local binding requires `api_key`.
+- Default bind is `127.0.0.1`. Non-local binding requires `api_key_file`; the coordinator checks the key itself before
+  counting anything.
 - Secrets (HF token, API key) come from the environment or a file outside the repo, never from committed config.
 - Downloaded GGUFs are data. Chat templates inside them are Jinja executed by llama.cpp's own engine. Uncensored
   (abliterated) community models are marked in the registry (`provenance = "community"`).
@@ -106,7 +119,10 @@ the effective chat template per model, so silent template changes in re-uploads 
   `lazy-mode` reads them on demand.
 - Never set `override-tensor` together with `--fit`: fit then gives up (`common/fit.cpp`).
 - Prompt processing benefits from large `ubatch` (CPU-held expert weights are sent to the GPU once per batch).
+- With all expert layers in RAM (`n-cpu-moe` = all), the Unsloth build's MoE cache (`moe-cache-mib`) keeps the hot
+  experts in VRAM; what VRAM is left after KV and compute buffers goes there.
 - Qwen4 is a **hybrid** model (recurrent plus attention layers):
-  - only the attention layers have a KV cache, so `q8_0` KV saves little;
+  - only the attention layers have a KV cache, so `q8_0` KV saves less than on a pure attention model; on Qwen4 the
+    freed VRAM goes to the MoE cache (adopted 2026-12-17, KLD at the noise floor);
   - `--cache-reuse` and context shift are disabled by llama-server;
   - context checkpoints (`--ctx-checkpoints`, `--checkpoint-min-step`) are what makes prompt caching work.

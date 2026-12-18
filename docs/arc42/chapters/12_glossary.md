@@ -18,3 +18,7 @@
 | **Model id** | The name of an entry in `models.toml`. Clients send it as `"model"`. |
 | **Build** | A named llama.cpp build (`stable`, `pr-NNNN`) pinned to a commit in the lock. |
 | **Lock** | `kachel.lock`: the pinned state of all builds and model files. |
+| **Config dir** | `~/.config/kachelctl` (or `--config-dir`): `harness.toml`, `models.toml`, the lock and the bench history of one machine. |
+| **Admission coordinator** | kachelctl's proxy on the public port: admits generation requests by exact token count so parallel slots cannot overflow the shared KV pool. |
+| **MoE cache** | The Unsloth build's VRAM cache for hot experts of RAM-held expert layers (`moe-cache-mib`). |
+| **Idle sleep** | `sleep-idle-seconds`: llama-server unloads the model when idle and reloads it on the next request. |

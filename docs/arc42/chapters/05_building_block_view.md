@@ -39,10 +39,10 @@ crates/
 
 | Block | Responsibility | Notes |
 |---|---|---|
-| `kachelctl` | Parse commands, load config, call the other crates, print results | Every command has a `--json` output. |
+| `kachelctl` | Parse commands, load config, call the other crates, print results; supervise llama-server and run the admission coordinator (`proxy`) in front of it | Global `--json` for machine-readable output. |
 | `config` | Parse with `deny_unknown_fields`, resolve `inherits` and architecture defaults, check capabilities against args, read/write the lock | Pure: no I/O besides reading and writing files. Fully unit-testable. |
 | `backend` | `trait Backend { build, known_flags, render_single, render_router, health }`. The `llama_cpp` impl knows cmake, the binaries, the INI format and the flags from `--help` | A second engine is a second impl. A "generic" backend (command template with `{model}`/`{port}`) is a cheap option for experiments. |
-| `hub` | HF API (`/api/models/<repo>/revision/<rev>`, tree with LFS sha256), downloads with resume, sha256 verification | Uses the `hf-hub` crate, with token and cache dir passed explicitly (it ignores `HF_TOKEN`/`HF_HOME`). Falls back to the `hf` CLI. |
+| `hub` | HF API (`/api/models/<repo>/revision/<rev>`, tree with LFS sha256), downloads with resume, sha256 verification | Own client on reqwest. Token from `HF_TOKEN`, else the `hf` CLI's token file. |
 | `gguf` | Read architecture, layer/expert counts, native context, chat template, `general.sampling.*` defaults | About 1k LOC, like most orchestrators; header only. |
 
 ## Commands
@@ -56,11 +56,12 @@ crates/
 | `inspect <model\|file>` | GGUF metadata, sizes, recommended sampling (from GGUF or model card) | 2 |
 | `plan <model>` | `llama-fit-params` for the model's args: the split and memory `--fit` would choose (not built: `bench --sweep` answers the practical question) | later |
 | `run <model>` | Terminal chat via llama-cli (same model entry) | 2 |
-| `serve [model] [--router]` | Start llama-server on :8642, single model by default; supervise; print the command | 2 |
-| `status` | Up/down, loaded models, `/slots`, `/metrics`, VRAM (NVML) | 2 |
+| `serve [model] [--router]` | Start llama-server, single model by default, behind the admission coordinator on :8642; supervise; print the command | 2 |
+| `start`, `stop`, `restart`, `logs [-f]` | The same `serve` as a transient systemd user unit; journal | 5 |
+| `status` | Up/down, sleeping, loaded models, `/props`, `/metrics`, the coordinator's `/admission`, VRAM (NVML); never `/slots` (it would keep the model awake) | 2 |
 | `ask "…" [-m model]` | One prompt to the running server: thinking, answer, tok/s, MTP acceptance | 2 |
 | completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |
-| `bench <model> [--sweep k=v,…] [--apply]` | Speed on a real llama-server per variant (ADR), stored to `bench/*.jsonl` with full context | 3 |
+| `bench <model> [--sweep k=v,…] [--apply]` | Speed on a real llama-server per variant (ADR), stored to `bench/*.jsonl` in the config dir with full context | 3 |
 | `quality <model>` | KL divergence against stored reference logits via llama-perplexity (control + `--set` variant, `--reference` model); prompt suite | 3 |
 | `slot list\|save\|restore\|rm` | Save the processed context to disk and restore it (also after a restart) | 4 |
 | `service install` | Write `~/.config/systemd/user/kachelctl.service` (not enabled) | 5 |

@@ -2,6 +2,8 @@
 
 ## Hardware and OS
 
+The reference machine the tool is developed and tuned on. Other machines need their own config.
+
 | Item | Value | Consequence |
 |---|---|---|
 | GPU | NVIDIA RTX 5070 Ti, 16 GB, Blackwell (sm_120) | Needs CUDA ≥ 12.8 and `CMAKE_CUDA_ARCHITECTURES=120`. Most current models must be split between GPU and CPU. |
@@ -20,7 +22,9 @@
   rustfmt max_width 110, clippy denying `unwrap_used`/`expect_used`/`panic`.
 - **No root at runtime.** sudo needs a password, so installing CUDA and system tuning are documented manual steps.
 - **Models are stored in `~/models`.**
-- **Everything that defines the setup lives in this git repo.** Model weights and build output never do.
+- **Everything that defines a setup lives in its config dir** (`~/.config/kachelctl`, versioned on its own), the
+  tool in this repo ([ADR](../decisions/2026_12_18_config_dir_outside_the_repo.md)). Model weights and build output
+  live in neither.
 
 ## Conventions
 

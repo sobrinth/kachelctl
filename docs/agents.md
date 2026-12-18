@@ -1,7 +1,8 @@
 # Using the local model from an agent harness
 
 opencode, Hermes, Crush, aider or anything else that speaks the OpenAI chat API (or the Anthropic messages API) can
-use the local server. Measured on 2026-12-15, llama.cpp `fdbe49388`, Qwen4-35B-A3B UD-Q4_K_XL.
+use the local server. First measured on 2026-12-15 (llama.cpp `fdbe49388`, Qwen4-35B-A3B UD-Q4_K_XL); later sections
+name their own date and build.
 
 ## Start
 

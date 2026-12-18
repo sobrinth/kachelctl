@@ -6,10 +6,11 @@
    user (terminal)                       API clients
         │  kachelctl …                   (browser chat UI, Hermes, coding agents,
         ▼                                 OpenWebUI, editor plugins, LiteLLM)
- ┌─────────────┐   spawns/supervises            │ HTTP :8642
- │  kachelctl  │──────────────────────▶  llama-server  ◀──┘
+ ┌─────────────┐   admission coordinator        │ HTTP :8642
+ │  kachelctl  │◀───────────────────────────────────────┘
+ │             │──── forwards :8643 ──▶  llama-server (spawned, supervised)
  │             │──────────────────────▶  llama-cli (terminal chat, foreground)
- │             │──────────────────────▶  llama-bench / llama-fit-params / llama-perplexity
+ │             │──────────────────────▶  llama-perplexity (quality --kld)
  └──┬───────┬──┘
     │       │ HTTPS (hf API, file download)
     │       ▼
@@ -21,12 +22,12 @@
 
 | Partner | Interface | Direction |
 |---|---|---|
-| User | CLI (`kachelctl <command>`), config files in the repo | in |
-| API clients | llama-server HTTP on `127.0.0.1:8642`: OpenAI `/v1/*`, Anthropic `/v1/messages`, web UI `/` | they talk to **llama-server directly**, not through kachelctl |
+| User | CLI (`kachelctl <command>`), config files in the config dir (`~/.config/kachelctl`) | in |
+| API clients | HTTP on `127.0.0.1:8642`: OpenAI `/v1/*`, Anthropic `/v1/messages`, web UI `/` | through kachelctl's admission coordinator, which gates generation requests and forwards everything else unchanged; in router mode or with `[server.proxy]` off, directly to llama-server |
 | llama.cpp upstream | git (clone/fetch), CMake build | out |
 | Hugging Face Hub | REST API (revisions, file list, LFS sha256), file download (Xet/HTTP) | out |
 | NVIDIA driver | `nvidia-smi` / NVML for VRAM and device checks | out |
-| systemd (later) | `sd_notify`, journald, user units | both |
+| systemd | `sd_notify`, journald, transient user units (`start`) | both |
 
 ## Scope
 

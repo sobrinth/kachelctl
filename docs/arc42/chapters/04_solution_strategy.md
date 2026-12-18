@@ -5,7 +5,7 @@
 | Quality goal | Approach |
 |---|---|
 | Reproducibility | A **lock file** pins the llama.cpp commit, build flags and toolchain, and the HF revision and sha256 of every model file ([ADR](../decisions/2026_12_14_lock_file_for_builds_and_models.md)). |
-| Stability | Updates only via explicit `--update`. No hidden state: everything is derived from files in the repo. The GPU/CPU split is either computed by `--fit` with a fixed context, or pinned ([ADR](../decisions/2026_12_14_fit_policy.md)). |
+| Stability | Updates only via explicit `--update`. No hidden state: everything is derived from files in the config dir. The GPU/CPU split is either computed by `--fit` with a fixed context, or pinned ([ADR](../decisions/2026_12_14_fit_policy.md)). |
 | Extensibility | **Configuration, not code:** a typed `models.toml` holds sources and capabilities, plus a **free-form map of llama.cpp flags** rendered to argv or router INI ([ADR](../decisions/2026_12_14_toml_registry_rendered_to_llama_args.md)). Variants inherit from each other. Several llama.cpp builds can live side by side. |
 | Transparency | Every launch logs its full command. `check` validates flags against the pinned build. Benchmarks are stored with their full context. |
 | Operability | `serve` is a foreground supervisor, systemd-ready from day one ([ADR](../decisions/2026_12_14_systemd_ready_foreground_supervisor.md)). |
@@ -46,4 +46,4 @@ Surveyed 2026-12-14. Details are in the ADRs.
 
 `serve` was moved ahead of the lock and `build` (phase 1a) so that daily use moves to kachelctl early. Since
 phase 1b the bash scripts took their binaries from `kachelctl bin`; phase 2 removed the serving scripts and phase 3
-the tuning scripts, so the repository has no bash left.
+the tuning scripts. The scripts in `scripts/` since then are experiments that only drive kachelctl.

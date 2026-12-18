@@ -262,7 +262,7 @@ Decisions:
 - 256k with f16 (−19%/−21%) not used.
 - Open: q8_0 KV quality. Its higher MTP acceptance may be sampling noise; check with stage 4 (`--stages 4`).
 
-## 2026-12-14: stage 3 re-run 2, MTP ([report](qwen4/2026-12-14_2325/summary.md))
+## 2026-12-14: stage 3 re-run 2, MTP ([decisions](qwen4/2026-12-14_2325/decisions.txt))
 
 | variant | tg prose | tg code | pp long |
 |---|---|---|---|
@@ -273,7 +273,7 @@ Decisions:
 MTP adopted (+9% prose, +21% code, −7% prompt speed). 24 + MTP does not start, 26 crashed under load in the previous
 run and survived here: the edge. Profile uses **27** (one layer margin) until stage 5 measures it per context size.
 
-## 2026-12-14: autotune stage 3 re-run ([report](qwen4/2026-12-14_2311/summary.md))
+## 2026-12-14: autotune stage 3 re-run ([decisions](qwen4/2026-12-14_2311/decisions.txt))
 
 Confirms run 2: pinned 24: 63.4 / 64.3 tok/s (prose/code) vs `--fit` 59.4 / 59.1. MTP with pinned 24 OOM'd at
 start; with 26 it started, then crashed on the first request: the cuBLAS workspace is allocated lazily

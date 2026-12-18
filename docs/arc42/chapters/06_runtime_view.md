@@ -9,13 +9,24 @@
    is computed only at `pull`/`verify`.
 3. Render the argv for llama-server, dropping flags that the binary does not know, with a warning. Log the full
    command.
-4. Spawn llama-server as a child in its own process group (tokio `process_group` + `nix::killpg`), with stdout/stderr
+4. With `[server.proxy]` enabled (the default config), start the admission coordinator on `server.port` and render
+   llama-server on `internal_port` instead (see below).
+5. Spawn llama-server as a child in its own process group (tokio `process_group` + `nix::killpg`), with stdout/stderr
    inherited.
-5. Poll `GET /health` until 200, with a long timeout (minutes: a cold 36 GB load). Log the split that `--fit` chose
+6. Poll `GET /health` until 200, with a long timeout (minutes: a cold 36 GB load). Log the split that `--fit` chose
    (from the server log) and the VRAM used.
-6. Send `sd_notify(READY=1)`. Outside systemd this does nothing.
-7. Wait. SIGINT/SIGTERM is forwarded to the child, with a grace period, then SIGKILL. If the child exits, kachelctl
+7. Send `sd_notify(READY=1)`. Outside systemd this does nothing.
+8. Wait. SIGINT/SIGTERM is forwarded to the child, with a grace period, then SIGKILL. If the child exits, kachelctl
    exits with the child's code.
+
+## Admission (single-model `serve`, `[server.proxy]`)
+
+Per generation request (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`): count the prompt
+exactly with llama-server's own count endpoints (Anthropic `tool_reference` parts become text markers first), read the
+pool from `/slots` (only while requests wait, so an idle server still sleeps), then forward, hold in arrival order,
+clamp `max_tokens`, or answer with the API's own context-overflow 400 or a 429 after `hold_secs`. Anything uncertain
+is forwarded unchanged; every other path is passed through. `GET /admission` reports queue, pool and counters.
+Details: [ADR](../decisions/2026_12_17_kv_admission_coordinator.md).
 
 ## `kachelctl serve --router`
 
@@ -46,8 +57,10 @@ process holds VRAM. kachelctl then `exec`s llama-cli, so the terminal and the ex
 ## `kachelctl status`
 
 `GET /health` (up / loading / down, exit 3 when down), `/props` (model, context, build; the model path is compared
-with `kachel.lock`), `/models` (router: per-model state), `/slots` (busy), `/metrics` (tokens served, prompt and
-generation tok/s, MTP draft acceptance), and VRAM per GPU with the llama processes from NVML.
+with `kachel.lock`; sleeping), `/models` (router: per-model state), `/metrics` (busy slots, tokens served, prompt and
+generation tok/s, cache hits, MTP draft acceptance), the coordinator's `/admission` (queue, pool), and VRAM per GPU
+with the llama processes from NVML. Not `/slots`: llama-server counts it as activity, so polling would keep the model
+from sleeping.
 
 ## `kachelctl ask "prompt"`
 
@@ -108,10 +121,11 @@ shared libraries `ldd` cannot find (CUDA toolkit upgraded), toolchain drift sinc
    thinking off, 3 reps), the long prompt twice (prompt speed, prompt-cache reuse). Read VRAM of the process (NVML),
    stop the server, wait until the GPU is free.
 3. A server that exits during startup or under load is a failed variant (out of VRAM is named as such).
-4. Append each record to `bench/qwen4.jsonl` (build commit, file hashes, resolved args; kernel, driver, CUDA package,
+4. Append each record to `bench/qwen4.jsonl` in the config dir (build commit, file hashes, resolved args; kernel, driver, CUDA package,
    power limit, free VRAM, governor/EPP, X3D mode) and print it with the delta to the last comparable record and what
    changed since then.
-5. `--apply`: if the best variant beats the baseline by more than 3%, write its sweep values into `models.toml`
+5. `--apply`: if the best variant beats the baseline by more than 3% and is no more than 5% slower on any workload,
+   write its sweep values into `models.toml`
    (toml_edit, comments kept), reload the config and check that the model now resolves to the measured args;
    otherwise restore the file.
 
@@ -145,4 +159,4 @@ warns on another build. Single-model servers only.
 2. Run llama-perplexity `--kl-divergence` for the control and the variant, with the model's args minus server-only
    and MTP flags; parse the summary (mean / 99% KLD, same top token, PPL ratio). About 20 s per pass here.
 3. Prompts: start a server, send the suite, grade, save the answers as markdown, list verdict flips.
-4. Append `kld` and `prompts` records to `bench/qwen4.jsonl`.
+4. Append `kld` and `prompts` records to `bench/qwen4.jsonl` in the config dir.

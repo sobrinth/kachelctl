@@ -17,5 +17,6 @@ Structured after [arc42](https://arc42.org). Decisions are recorded as ADRs in [
 | 11 | [Risks and technical debt](chapters/11_risks_and_technical_debt.md) |
 | 12 | [Glossary](chapters/12_glossary.md) |
 
-Facts about llama.cpp in these documents were checked against master `e80a04c` (2026-12-14), unless marked *unverified*.
+Facts about llama.cpp in these documents were checked against master `e80a04c` (2026-12-14) when first written; later
+additions name their own build and date. Anything not checked is marked *unverified*.
 Research notes behind the decisions (prior art, the expert review) are summarised in chapter 4 and in the ADRs.

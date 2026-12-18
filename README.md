@@ -17,10 +17,7 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
 > only.
 
 > [!IMPORTANT]
-> **Built by its own models:** kachelctl is developed and extended with AI coding agents. Most of the work runs on
-> the models it hosts, served by kachelctl itself to agent harnesses such as opencode and Claude Code. Its admission
-> coordinator, for example, exists because those sessions overflowed the context. Code, docs and tuning results are
-> reviewed and measured, but read them knowing how they were made.
+> Developed and extended by humans and AI coding agents, largely running on the models kachelctl hosts itself.
 
 ## Features
 

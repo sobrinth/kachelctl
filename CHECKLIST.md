@@ -27,7 +27,7 @@ local-llm/                          (this repo)
 
 ## 1. Install prerequisites (one time)
 
-- [ ] Install the CUDA toolkit (only the driver is installed today, so `nvcc` is missing):
+- [ ] Install the CUDA toolkit (the driver alone has no `nvcc`):
   ```fish
   sudo pacman -S cuda
   ```
@@ -77,7 +77,7 @@ local-llm/                          (this repo)
 
 ## 4. First start
 
-- [ ] `kachelctl serve` (model `qwen4`). Show the command without running it: `kachelctl serve --dry-run`.
+- [ ] `kachelctl serve` (`default_model`, `qwen4` in the example). Show the command without running it: `kachelctl serve --dry-run`.
 - [ ] It prints `ready after …s` once the model is loaded. The first load reads 36 GB from disk; later loads come from the page cache.
 - [ ] Open **http://127.0.0.1:8642**, the built-in chat UI. Thinking is shown in a collapsible block.
 - [ ] Quick test from a second terminal: `kachelctl ask "Write a haiku about VRAM"`. It prints the thinking (dimmed), the answer, tokens per second and how many MTP drafts were accepted.
@@ -105,7 +105,7 @@ Every measurement goes to `bench/<model>.jsonl` with the llama.cpp commit, the r
 - A sweep value that contains commas needs `|` between values: `--sweep 'spec-type=draft-mtp|draft-mtp,ngram-mod'`. `--apply` only takes a variant that is not more than 5% slower on any workload.
 - After `kachelctl build --update`: run `bench` and `quality` once. The control KLD then shows how much the new build changed the predictions (on the reference's own build it is the noise floor, 0).
 
-Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-moe`, `--fit` works this out at every start, keeping `fit_target_mib` (1536, `harness.toml`) free for the desktop. A pinned `n-cpu-moe` is faster when tuned, but leaves no automatic headroom.
+Speed depends mostly on how many expert layers fit on the GPU. Without `n-cpu-moe`, `--fit` works this out at every start, keeping `fit_target_mib` (2048 in the example, `harness.toml`) free for the desktop. A pinned `n-cpu-moe` is faster when tuned, but leaves no automatic headroom.
 
 - [ ] Optional, **before the first download**: `~/models` is on btrfs with zstd compression. GGUFs barely compress, and the n-gram table is read in small random pieces, so turn compression off for that folder (checksums stay on):
   ```fish
