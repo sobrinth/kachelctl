@@ -45,6 +45,21 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
     let mut findings = Findings::default();
     let harness = &cfg.harness;
 
+    for (file, version) in [
+        (config::HARNESS_FILE, harness.version),
+        (config::MODELS_FILE, cfg.registry.version),
+    ] {
+        if version.is_none() {
+            findings.warning(
+                None,
+                "config.version-missing",
+                format!(
+                    "{file} has no `version`: add `version = {}` at the top (the config format it is written for)",
+                    config::CONFIG_VERSION
+                ),
+            );
+        }
+    }
     if !cfg.registry.models.contains_key(&harness.default_model) {
         findings.error(
             None,

@@ -92,19 +92,24 @@ impl Lock {
                 });
             }
         };
-        let lock: Lock = toml::from_str(&text).map_err(|source| Error::LockParse {
+        let parse_err = |source| Error::LockParse {
             path: path.to_owned(),
             source,
-        })?;
-        if lock.version != VERSION {
-            return Err(Error::LockParse {
-                path: path.to_owned(),
-                source: serde::de::Error::custom(format!(
-                    "lock version {} (expected {VERSION})",
-                    lock.version
-                )),
-            });
+        };
+        // The version first: a lock from a newer kachelctl would otherwise fail on its first new key.
+        let table: toml::Table = toml::from_str(&text).map_err(parse_err)?;
+        let version = table.get("version").and_then(toml::Value::as_integer);
+        if version != Some(i64::from(VERSION)) {
+            let hint = match version {
+                Some(v) if v > i64::from(VERSION) => "written by a newer kachelctl: update kachelctl",
+                _ => "not a lock this kachelctl can read",
+            };
+            return Err(parse_err(serde::de::Error::custom(format!(
+                "lock version {} (this kachelctl reads {VERSION}): {hint}",
+                version.map_or_else(|| "missing".to_owned(), |v| v.to_string())
+            ))));
         }
+        let lock: Lock = toml::from_str(&text).map_err(parse_err)?;
         Ok(lock)
     }
 

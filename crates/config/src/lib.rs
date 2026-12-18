@@ -19,6 +19,11 @@ pub use resolve::{Issue, Level, Model, RESERVED_ARGS, reserved_keys};
 
 pub const HARNESS_FILE: &str = "harness.toml";
 pub const MODELS_FILE: &str = "models.toml";
+/// Format of `harness.toml` and `models.toml` this kachelctl reads: their top-level `version`. A file
+/// without one is taken as version 1 (`check` asks to add it).
+pub const CONFIG_VERSION: u32 = 1;
+/// Oldest config format this kachelctl still reads.
+pub const MIN_CONFIG_VERSION: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -40,6 +45,15 @@ pub enum Error {
          mkdir -p ~/.config/kachelctl && cp examples/*.toml ~/.config/kachelctl/)"
     )]
     NotFound { start: PathBuf },
+    #[error(
+        "{path}: config format version {found}, this kachelctl reads {MIN_CONFIG_VERSION} to {CONFIG_VERSION}{}",
+        if *found > i64::from(CONFIG_VERSION) { ": the file is for a newer kachelctl, update kachelctl" } else { "" }
+    )]
+    UnsupportedVersion { path: PathBuf, found: i64 },
+    #[error(
+        "{path}: `version` must be a whole number (the config format, e.g. `version = {CONFIG_VERSION}`)"
+    )]
+    BadVersion { path: PathBuf },
     #[error("unknown model `{id}` (known: {})", known.join(", "))]
     UnknownModel { id: String, known: Vec<String> },
     #[error("model `{model}` inherits from unknown model `{parent}`")]
@@ -228,10 +242,32 @@ fn parse<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
         path: path.to_owned(),
         source,
     })?;
-    toml::from_str(&text).map_err(|source| Error::Parse {
+    let parse_err = |source| Error::Parse {
         path: path.to_owned(),
         source,
-    })
+    };
+    // The format version first: a file for a newer kachelctl would otherwise fail on its first new key.
+    let table: toml::Table = toml::from_str(&text).map_err(parse_err)?;
+    check_version(path, table.get("version"))?;
+    toml::from_str(&text).map_err(parse_err)
+}
+
+/// Accepts a missing `version` (= 1) or one in `MIN_CONFIG_VERSION..=CONFIG_VERSION`.
+fn check_version(path: &Path, version: Option<&toml::Value>) -> Result<()> {
+    let Some(version) = version else {
+        return Ok(());
+    };
+    let found = version.as_integer().ok_or_else(|| Error::BadVersion {
+        path: path.to_owned(),
+    })?;
+    if (i64::from(MIN_CONFIG_VERSION)..=i64::from(CONFIG_VERSION)).contains(&found) {
+        Ok(())
+    } else {
+        Err(Error::UnsupportedVersion {
+            path: path.to_owned(),
+            found,
+        })
+    }
 }
 
 /// `$XDG_CONFIG_HOME/kachelctl`, else `~/.config/kachelctl`.
@@ -248,5 +284,40 @@ pub fn expand_home(path: &Path) -> PathBuf {
     match (path.strip_prefix("~"), std::env::var_os("HOME")) {
         (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => path.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_version_is_checked_before_the_rest() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let path = Path::new("harness.toml");
+        assert!(check_version(path, None).is_ok());
+        assert!(check_version(path, Some(&toml::Value::Integer(1))).is_ok());
+        assert!(matches!(
+            check_version(path, Some(&toml::Value::Integer(2))),
+            Err(Error::UnsupportedVersion { found: 2, .. })
+        ));
+        assert!(matches!(
+            check_version(path, Some(&toml::Value::String("1".into()))),
+            Err(Error::BadVersion { .. })
+        ));
+
+        // A file from a newer kachelctl names its version, not its first unknown key.
+        let dir = std::env::temp_dir().join(format!("kachel-config-version-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let file = dir.join(HARNESS_FILE);
+        fs::write(
+            &file,
+            "version = 2\nmodels_dir = \"~/models\"\nsomething_new = true\n",
+        )?;
+        let err = parse::<harness::Harness>(&file)
+            .err()
+            .ok_or("a version 2 file parsed")?;
+        assert!(err.to_string().contains("update kachelctl"), "{err}");
+        fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 }

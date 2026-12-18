@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Registry {
+    /// Config format version (`CONFIG_VERSION`); checked before parsing, `None` = 1.
+    #[serde(default)]
+    pub version: Option<u32>,
     #[serde(default)]
     pub defaults: Layer,
     /// Per model family, keyed by GGUF `general.architecture`.

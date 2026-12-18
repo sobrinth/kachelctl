@@ -11,6 +11,8 @@
 # Policies: ctx-size comes from capabilities.context; with n-cpu-moe the split is pinned
 # (fit off, n-gpu-layers all), otherwise --fit on with fit_target_mib from harness.toml.
 
+version = 1                # config format (kachelctl refuses formats it does not know)
+
 [defaults.args]
 jinja = true
 flash-attn = "auto"

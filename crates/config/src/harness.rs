@@ -8,6 +8,9 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Harness {
+    /// Config format version (`CONFIG_VERSION`); checked before parsing, `None` = 1.
+    #[serde(default)]
+    pub version: Option<u32>,
     /// Root of the flat model store (`<models_dir>/<org>/<repo>/<path>`).
     pub models_dir: PathBuf,
     /// Model started by `serve` without an argument.

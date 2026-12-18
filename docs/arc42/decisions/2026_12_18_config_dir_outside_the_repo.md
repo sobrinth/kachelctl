@@ -47,7 +47,11 @@ moved the workload with it.
 - New users: `cp examples/*.toml ~/.config/kachelctl/`, adjust `harness.toml`, then `build` and `pull` write their own
   lock.
 - Changing `prompts/` now means a reinstall and changes `prompts_sha` as before.
-- Follow-up: the config files carry no kachelctl version yet. A config written for a newer kachelctl fails to parse
-  with an unknown-field error rather than a clear "needs kachelctl ≥ X" message.
+- Since the config lives apart from the tool, `harness.toml` and `models.toml` carry a top-level `version` (the config
+  format, `config::CONFIG_VERSION`, 1 today). kachelctl knows the range it reads (`MIN_CONFIG_VERSION..=CONFIG_VERSION`)
+  and checks it before parsing the rest, so a file for a newer kachelctl says "update kachelctl" instead of failing on
+  its first unknown key. A missing `version` counts as 1; `check` warns about it. The lock keeps its own `version`,
+  checked the same way. A format change that old files cannot be read with raises `CONFIG_VERSION`; reading old
+  formats is kept by leaving `MIN_CONFIG_VERSION` where it is.
 - The files in the config dir may be symlinks (e.g. into a dotfiles repo). kachelctl writes through them: `bench
   --apply` edits `models.toml` in place, and the lock's atomic save renames next to the file the link points to.

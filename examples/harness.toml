@@ -4,6 +4,7 @@
 # Example from the reference machine (Ryzen 9 7950X3D, 128 GB RAM, RTX 5070 Ti 16 GB, Arch-based Linux).
 # Copy to ~/.config/kachelctl/ and adjust at least: threads, CMAKE_CUDA_ARCHITECTURES, cuda_home, host_compiler.
 
+version = 1                      # config format (kachelctl refuses formats it does not know)
 models_dir = "~/models"          # flat store: <models_dir>/<org>/<repo>/<path in repo>
 default_model = "qwen4"            # `kachelctl serve` without a model
 

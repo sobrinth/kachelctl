@@ -73,7 +73,9 @@ its parents, then `~/.config/kachelctl`. That directory is your state. Keep it i
 | `bench/<model>.jsonl` | `bench`, `quality` | measurement history with build, args and machine context |
 | `prompts/` | optional | replaces the built-in benchmark workload |
 
-`examples/` holds the reference machine's config as a starting point. Model files go to `models_dir` (default
+Both TOML files start with `version = 1`, the config format. kachelctl knows which formats it reads and says so
+when a file is newer than the binary. Any file may be a symlink (into a dotfiles repo, say): kachelctl writes through
+it. `examples/` holds the reference machine's config as a starting point. Model files go to `models_dir` (default
 `~/models`), builds to `~/.local/share/kachelctl/builds`, logs and runtime state to `~/.local/state/kachelctl`.
 
 ## Commands
