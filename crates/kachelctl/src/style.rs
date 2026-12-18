@@ -103,6 +103,15 @@ pub fn level(level: &str) -> String {
     }
 }
 
+/// `1 warning`, `2 warnings`, `0 errors`.
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
 /// A signed percentage change, green when it is an improvement, red when a regression beyond `noise`
 /// (a fraction, e.g. 0.02), dim in between. `higher_is_better` picks the direction.
 pub fn delta(change: f64, noise: f64, higher_is_better: bool, text: impl AsRef<str>) -> String {
@@ -210,5 +219,8 @@ mod tests {
         assert_eq!(level("ok"), "ok     ");
         assert_eq!(bar(1, 2, 10), "");
         assert_eq!(pick("🟢", "up"), "up");
+        assert_eq!(count(1, "warning"), "1 warning");
+        assert_eq!(count(0, "error"), "0 errors");
+        assert_eq!(count(2, "build"), "2 builds");
     }
 }

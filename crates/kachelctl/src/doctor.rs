@@ -352,7 +352,12 @@ pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
 /// Closing line on a terminal: counts, coloured by the worst finding.
 pub(crate) fn summary(total: usize, errors: usize, warnings: usize) -> String {
     use crate::style;
-    let text = format!("{total} checks: {errors} errors, {warnings} warnings");
+    let text = format!(
+        "{}: {}, {}",
+        style::count(total, "check"),
+        style::count(errors, "error"),
+        style::count(warnings, "warning")
+    );
     if errors > 0 {
         format!("💥 {}", style::bad(text))
     } else if warnings > 0 {

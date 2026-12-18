@@ -340,9 +340,11 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
             );
         }
         let text = format!(
-            "{} models, {} builds checked: {errors} errors, {warnings} warnings",
-            cfg.registry.models.len(),
-            flags.len(),
+            "{}, {} checked: {}, {}",
+            crate::style::count(cfg.registry.models.len(), "model"),
+            crate::style::count(flags.len(), "build"),
+            crate::style::count(errors, "error"),
+            crate::style::count(warnings, "warning"),
         );
         let dir = format!("({})", cfg.dir.display());
         if style::out() {
