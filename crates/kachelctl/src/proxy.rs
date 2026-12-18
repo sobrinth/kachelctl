@@ -17,8 +17,8 @@
 //!   the request is forwarded uncounted, which is today's behaviour.
 
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use http::request::Parts;
 use http_body_util::{BodyExt, Limited, StreamBody};
 use hyper::body::{Body as _, Bytes, Frame, Incoming};
 use hyper::header::{
-    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName, HeaderValue, HOST,
+    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderName, HeaderValue,
     PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, RETRY_AFTER, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
 };
 use hyper::server::conn::http1;
@@ -39,9 +39,9 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::{debug, error, info, warn};
 
+use crate::Error;
 use crate::Result;
 use config::{Proxy as ProxyCfg, Server as ServerCfg};
-use crate::{Error};
 
 /// Request bodies above this are not buffered for counting (413). Chat bodies are JSON; 64 MiB is
 /// far beyond any agent conversation. Non-gated requests are streamed and never buffered.
@@ -184,8 +184,7 @@ fn parse_slots(v: &Value) -> Option<SlotUsage> {
             .and_then(|t| t.get("n_decoded"))
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        let tokens =
-            u32::try_from(prompt).unwrap_or(0) + u32::try_from(decoded).unwrap_or(0);
+        let tokens = u32::try_from(prompt).unwrap_or(0) + u32::try_from(decoded).unwrap_or(0);
         if processing {
             usage.used = usage.used.saturating_add(tokens);
         } else {
@@ -640,12 +639,12 @@ pub async fn spawn(server: &ServerCfg, model: &str) -> Result<Handle> {
         cmds,
     });
     let admission = tokio::spawn(admission_loop(coord.clone(), cmds_rx, shutdown_tx.subscribe()));
-    let listener = TcpListener::bind((server.host.as_str(), server.port)).await.map_err(|source| {
-        Error::Io {
+    let listener = TcpListener::bind((server.host.as_str(), server.port))
+        .await
+        .map_err(|source| Error::Io {
             context: format!("binding the coordinator on {}:{}", server.host, server.port),
             source,
-        }
-    })?;
+        })?;
     let accept = tokio::spawn(accept_loop(coord.clone(), listener, shutdown_tx.subscribe()));
     info!(
         "admission coordinator on http://{}:{} (llama-server on internal port {}, model {model}): hold {}s, reserve {} tokens (cap {}), retry-after {}s",
@@ -683,11 +682,7 @@ impl Handle {
     }
 }
 
-async fn accept_loop(
-    coord: Arc<Coordinator>,
-    listener: TcpListener,
-    mut shutdown: broadcast::Receiver<()>,
-) {
+async fn accept_loop(coord: Arc<Coordinator>, listener: TcpListener, mut shutdown: broadcast::Receiver<()>) {
     loop {
         tokio::select! {
             accepted = listener.accept() => {
@@ -864,11 +859,7 @@ async fn handle(coord: Arc<Coordinator>, req: Request<Incoming>) -> Response<Res
     if !authorized(&coord, &req) {
         debug!("coordinator: 401 for {path} (no or wrong API key)");
         let family = family.unwrap_or(Family::Chat);
-        return error_response(
-            StatusCode::UNAUTHORIZED,
-            unauthorized_body(family),
-            None,
-        );
+        return error_response(StatusCode::UNAUTHORIZED, unauthorized_body(family), None);
     }
     // The coordinator's own endpoint, never forwarded (llama-server has no `/admission`):
     // answered from the admission loop's state without touching llama-server, so polling
@@ -945,7 +936,8 @@ async fn gated_request(
     };
     // Content parts the chat template cannot render become text markers before counting, so
     // the count and the forwarded request see the same body (see sanitize_tool_references).
-    if family == Family::Anthropic && sanitize_tool_references(&mut body_json)
+    if family == Family::Anthropic
+        && sanitize_tool_references(&mut body_json)
         && let Ok(sanitized) = serde_json::to_vec(&body_json)
     {
         bytes = Bytes::from(sanitized);
@@ -997,11 +989,9 @@ async fn gated_request(
             .await
         }
         Decision::FailOpen => forward_verbatim(&coord, parts, &path, &query, bytes, None).await,
-        Decision::Overflow { prompt, pool } => error_response(
-            StatusCode::BAD_REQUEST,
-            overflow_body(family, prompt, pool),
-            None,
-        ),
+        Decision::Overflow { prompt, pool } => {
+            error_response(StatusCode::BAD_REQUEST, overflow_body(family, prompt, pool), None)
+        }
         Decision::Retry { pool, free, need } => {
             let retry_after = (coord.retry_after.as_secs() > 0)
                 .then(|| (RETRY_AFTER, coord.retry_after.as_secs().to_string()));
@@ -1104,8 +1094,7 @@ fn error_response(
     body: Value,
     retry_after: Option<(hyper::header::HeaderName, String)>,
 ) -> Response<RespBody> {
-    let bytes =
-        Bytes::from(serde_json::to_vec(&body).unwrap_or_else(|_| br#"{"error":{}}"#.to_vec()));
+    let bytes = Bytes::from(serde_json::to_vec(&body).unwrap_or_else(|_| br#"{"error":{}}"#.to_vec()));
     // The length is always ASCII digits; a value hyper would reject simply omits the header
     // (chunked encoding), which never happens in practice.
     let length = HeaderValue::try_from(bytes.len().to_string()).ok();
@@ -1140,4 +1129,3 @@ fn read_keys(file: &std::path::Path) -> Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests;
-

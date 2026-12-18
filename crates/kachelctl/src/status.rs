@@ -166,9 +166,7 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
             ) {
                 println!(
                     "         pool {pool}: {used} used (processing), {idle} idle cache (evictable), snapshot {}s ago",
-                    adm.get("snapshot_age_secs")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0)
+                    adm.get("snapshot_age_secs").and_then(Value::as_u64).unwrap_or(0)
                 );
             }
         }

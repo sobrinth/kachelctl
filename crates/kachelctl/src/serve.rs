@@ -94,10 +94,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
     let mut proxy_handle = None;
     if server.proxy.enabled {
         if let Some(why) = supervise::occupied(&server.host, server.port).await {
-            return Err(Error::Refused(format!(
-                "port {}: {why}",
-                server.port
-            )));
+            return Err(Error::Refused(format!("port {}: {why}", server.port)));
         }
         proxy_handle = Some(crate::proxy::spawn(server, id).await?);
     }

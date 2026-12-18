@@ -203,7 +203,7 @@ pub fn logs(follow: bool, lines: u32) -> Result<ExitCode> {
 /// terminal the source tag and the log level get ANSI colours (env_logger convention), so
 /// streams can be told apart at a glance; piped output stays plain.
 fn journal(extra: &[&str]) -> Result<ExitCode> {
-    use std::io::{BufRead, Write, IsTerminal};
+    use std::io::{BufRead, IsTerminal, Write};
     let color = std::io::stdout().is_terminal();
     let mut child = Command::new("journalctl")
         .args(["--user", "-u", UNIT, "-o", "json", "--no-pager"])
@@ -248,7 +248,10 @@ fn render_journal_line(line: &str, color: bool) -> Option<String> {
         .get("__REALTIME_TIMESTAMP")
         .and_then(serde_json::Value::as_str)
         .and_then(|s| s.parse::<i64>().ok())?;
-    let comm = entry.get("_COMM").and_then(serde_json::Value::as_str).unwrap_or("");
+    let comm = entry
+        .get("_COMM")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
     let tag = paint(tag_style(comm), &format!("{comm:12}"), color);
     Some(format!(
         "{} {tag} | {}",
@@ -301,9 +304,7 @@ fn color_level(message: &str, comm: &str, color: bool) -> String {
             Some(style) => format!("{} {}", paint(style, level, color), rest),
             None => message.to_owned(),
         },
-        ("llama-server", Some((time, after)))
-            if time.chars().all(|c| c.is_ascii_digit() || c == '.') =>
-        {
+        ("llama-server", Some((time, after))) if time.chars().all(|c| c.is_ascii_digit() || c == '.') => {
             match after.split_once(' ') {
                 Some((level, rest)) if level.len() == 1 => match level_style(level) {
                     Some(style) => format!("{time} {} {rest}", paint(style, level, color)),
@@ -322,13 +323,7 @@ fn color_level(message: &str, comm: &str, color: bool) -> String {
 /// and are left untouched; so is anything that is not a timestamp followed by whitespace.
 fn strip_leading_timestamp(message: &str) -> &str {
     let b = message.as_bytes();
-    if b.len() < 20
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || b[10] != b'T'
-        || b[13] != b':'
-        || b[16] != b':'
-    {
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
         return message;
     }
     let mut i = 19; // past "YYYY-MM-DDTHH:MM:SS"
@@ -417,7 +412,8 @@ mod tests {
     }
 
     #[test]
-    fn kachelctl_lines_lose_their_duplicate_timestamp() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    fn kachelctl_lines_lose_their_duplicate_timestamp() -> std::result::Result<(), Box<dyn std::error::Error>>
+    {
         // tracing's RFC3339 prefix repeats the journal timestamp; the local one replaces it.
         let rendered = render_journal_line(
             &entry(
@@ -431,7 +427,10 @@ mod tests {
             rendered.contains("kachelctl    | INFO admission: seq 1 (chat) admitted"),
             "wrong render: {rendered}"
         );
-        assert!(!rendered.contains("2026-12-17T21:39"), "timestamp leaked: {rendered}");
+        assert!(
+            !rendered.contains("2026-12-17T21:39"),
+            "timestamp leaked: {rendered}"
+        );
         Ok(())
     }
 
@@ -447,11 +446,23 @@ mod tests {
         // env_logger convention: INFO green, WARN yellow, ERROR red; source tags get a fixed
         // hue (llama-server cyan, kachelctl green). Piped output (color = false) stays plain.
         let cases = [
-            (entry("kachelctl", "2026-12-17T21:39:37Z  INFO admitted: seq 1"), "\x1b[32m"),
-            (entry("kachelctl", "2026-12-17T21:39:37Z  WARN hold expired"), "\x1b[33m"),
-            (entry("kachelctl", "2026-12-17T21:39:37Z  ERROR slot died"), "\x1b[1;31m"),
+            (
+                entry("kachelctl", "2026-12-17T21:39:37Z  INFO admitted: seq 1"),
+                "\x1b[32m",
+            ),
+            (
+                entry("kachelctl", "2026-12-17T21:39:37Z  WARN hold expired"),
+                "\x1b[33m",
+            ),
+            (
+                entry("kachelctl", "2026-12-17T21:39:37Z  ERROR slot died"),
+                "\x1b[1;31m",
+            ),
             // The single-letter llama level is coloured too (W -> yellow), tag cyan.
-            (entry("llama-server", "8.46.743.937 W slot full: recompute"), "\x1b[36m"),
+            (
+                entry("llama-server", "8.46.743.937 W slot full: recompute"),
+                "\x1b[36m",
+            ),
         ];
         for (line, code) in cases {
             let colored = render_journal_line(&line, true).ok_or("entry did not render")?;

@@ -110,7 +110,10 @@ fn tool_reference_parts_become_text_markers() {
         body["messages"][0]["content"][0]["content"][0],
         json!({ "type": "text", "text": "[tool reference: WebSearch]" })
     );
-    assert_eq!(body["messages"][0]["content"][0]["content"][1], json!({ "type": "text", "text": "keep me" }));
+    assert_eq!(
+        body["messages"][0]["content"][0]["content"][1],
+        json!({ "type": "text", "text": "keep me" })
+    );
     // A second pass finds nothing to change; a body without references is left alone.
     assert!(!sanitize_tool_references(&mut body));
     let mut plain = json!({ "messages": [{ "role": "user", "content": "hello" }] });
@@ -118,7 +121,10 @@ fn tool_reference_parts_become_text_markers() {
     // A reference without a name still renders as a marker.
     let mut nameless = json!({ "content": [{ "type": "tool_reference" }] });
     assert!(sanitize_tool_references(&mut nameless));
-    assert_eq!(nameless["content"][0], json!({ "type": "text", "text": "[tool reference]" }));
+    assert_eq!(
+        nameless["content"][0],
+        json!({ "type": "text", "text": "[tool reference]" })
+    );
 }
 
 #[test]
@@ -181,9 +187,11 @@ fn terminal_bodies_mirror_the_apis() {
     let openai = overflow_body(Family::Chat, 300, 256);
     assert_eq!(openai["error"]["code"], json!("context_length_exceeded"));
     assert_eq!(openai["error"]["type"], json!("invalid_request_error"));
-    assert!(openai["error"]["message"]
-        .as_str()
-        .is_some_and(|m| m.contains("300") && m.contains("256")));
+    assert!(
+        openai["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("300") && m.contains("256"))
+    );
 
     let anthropic = overflow_body(Family::Anthropic, 300, 256);
     assert_eq!(
@@ -430,14 +438,17 @@ async fn genuine_overflow_gets_the_anthropic_error() -> std::result::Result<(), 
     assert_eq!(response.status(), 400);
     let value: Value = response.json().await?;
     assert_eq!(value["error"]["type"], json!("invalid_request_error"));
-    assert!(value["error"]["message"]
-        .as_str()
-        .is_some_and(|m| m.contains("prompt is too long")));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("prompt is too long"))
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn an_anthropic_request_with_tool_reference_is_sanitized() -> std::result::Result<(), Box<dyn std::error::Error>> {
+async fn an_anthropic_request_with_tool_reference_is_sanitized()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
     let state: MockState = Arc::new(tokio::sync::Mutex::new(Mock {
         pool: 100_000,
         count: 100,
@@ -475,7 +486,8 @@ async fn an_anthropic_request_with_tool_reference_is_sanitized() -> std::result:
 }
 
 #[tokio::test]
-async fn clamps_max_tokens_so_generation_cannot_overflow() -> std::result::Result<(), Box<dyn std::error::Error>> {
+async fn clamps_max_tokens_so_generation_cannot_overflow()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
     let state: MockState = Arc::new(tokio::sync::Mutex::new(Mock {
         pool: 10_000,
         count: 9_000,
@@ -565,7 +577,8 @@ async fn holds_a_request_until_the_pool_frees() -> std::result::Result<(), Box<d
 }
 
 #[tokio::test]
-async fn an_idle_slots_cached_state_does_not_block_admission() -> std::result::Result<(), Box<dyn std::error::Error>> {
+async fn an_idle_slots_cached_state_does_not_block_admission()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
     // 2026-12-17 incident: after the request a held one waited for finished, its slot kept
     // reporting the tokens (is_processing: false, n_prompt_tokens: 138k) and the pool never
     // looked free again — the held request 429'd and only a server restart helped. The idle
@@ -618,7 +631,10 @@ async fn hold_expiry_is_a_terminal_429() -> std::result::Result<(), Box<dyn std:
     assert!(started.elapsed() >= Duration::from_millis(900));
     assert!(response.headers().contains_key(RETRY_AFTER));
     assert_eq!(
-        response.headers().get("x-should-retry").and_then(|v| v.to_str().ok()),
+        response
+            .headers()
+            .get("x-should-retry")
+            .and_then(|v| v.to_str().ok()),
         Some("true")
     );
     let value: Value = response.json().await?;
