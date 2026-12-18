@@ -3,7 +3,7 @@
 //! On a terminal the thinking is shown dimmed above the answer. When stdout is piped, stdout gets only the
 //! answer; thinking and statistics go to stderr.
 
-use std::io::{IsTerminal, Read, Write};
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use config::Config;
@@ -134,7 +134,7 @@ pub fn thinking_kwargs(think: Option<bool>, effort: Option<&str>) -> Option<Valu
 
 /// Prints the SSE stream of a chat completion (`data: {...}` events, `data: [DONE]` at the end).
 async fn stream(mut response: reqwest::Response, url: &str) -> Result<ExitCode> {
-    let tty = std::io::stdout().is_terminal();
+    let tty = crate::style::out();
     let mut out = Printer {
         tty,
         phase: Phase::Start,
@@ -203,7 +203,8 @@ async fn stream(mut response: reqwest::Response, url: &str) -> Result<ExitCode> 
     if finish == json!("length") {
         stats.push("cut off at max_tokens".into());
     }
-    eprintln!("{}[{}]{}", dim(tty), stats.join(" | "), reset(tty));
+    let marker = if crate::style::err() { "⚡ " } else { "" };
+    eprintln!("{marker}{}[{}]{}", dim(tty), stats.join(" | "), reset(tty));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -224,7 +225,7 @@ impl Printer {
         if self.tty {
             let mut stdout = std::io::stdout();
             if self.phase == Phase::Start {
-                let _ = write!(stdout, "\x1b[2m");
+                let _ = write!(stdout, "🧠 \x1b[2m");
             }
             let _ = write!(stdout, "{text}");
             let _ = stdout.flush();

@@ -121,13 +121,17 @@ pub async fn start(cfg: &Config, args: ServeArgs) -> Result<ExitCode> {
         let _ = Command::new("systemctl")
             .args(["--user", "reset-failed", UNIT])
             .status();
-        eprintln!("--- last log lines (kachelctl logs) ---");
+        eprintln!("{}", crate::style::dim("--- last log lines (kachelctl logs) ---"));
         let _ = journal(&["-n", "25"]);
         return Err(Error::Refused(format!("background start of {what} failed")));
     }
+    use crate::style;
     println!(
-        "{what} running in the background: http://{}:{}  (kachelctl status | logs [-f] | stop)",
-        server.host, server.port
+        "{}{} running in the background: {}  {}",
+        style::pick("🚀 ", ""),
+        style::name(&what),
+        style::accent(format!("http://{}:{}", server.host, server.port)),
+        style::dim("(kachelctl status | logs [-f] | stop)")
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -167,7 +171,11 @@ pub fn stop() -> Result<ExitCode> {
                 .args(["--user", "reset-failed", UNIT])
                 .status();
         }
-        println!("no background server running (a foreground `kachelctl serve` stops with Ctrl+C)");
+        println!(
+            "{}no background server running {}",
+            crate::style::pick("💤 ", ""),
+            crate::style::dim("(a foreground `kachelctl serve` stops with Ctrl+C)")
+        );
         return Ok(ExitCode::SUCCESS);
     }
     let what = unit_description().unwrap_or_else(|| UNIT.into());
@@ -181,7 +189,11 @@ pub fn stop() -> Result<ExitCode> {
     if !status.success() {
         return Err(Error::Refused(format!("systemctl --user stop {UNIT} failed")));
     }
-    println!("stopped: {what}");
+    println!(
+        "{}stopped: {}",
+        crate::style::pick("🛑 ", ""),
+        crate::style::name(&what)
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -203,8 +215,8 @@ pub fn logs(follow: bool, lines: u32) -> Result<ExitCode> {
 /// terminal the source tag and the log level get ANSI colours (env_logger convention), so
 /// streams can be told apart at a glance; piped output stays plain.
 fn journal(extra: &[&str]) -> Result<ExitCode> {
-    use std::io::{BufRead, IsTerminal, Write};
-    let color = std::io::stdout().is_terminal();
+    use std::io::{BufRead, Write};
+    let color = crate::style::out();
     let mut child = Command::new("journalctl")
         .args(["--user", "-u", UNIT, "-o", "json", "--no-pager"])
         .args(extra)

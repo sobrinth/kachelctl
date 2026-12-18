@@ -249,9 +249,10 @@ pub async fn bench(cfg: &Config, args: BenchArgs, json_out: bool) -> Result<Exit
     let winner = pick(&results);
     if let Some(w) = winner.as_ref().filter(|_| results.len() > 1) {
         println!(
-            "\nbest: {} ({:.1} tok/s, baseline {:.1})",
-            label(&w.variant),
-            w.score,
+            "\n{}best: {} ({} tok/s, baseline {:.1})",
+            crate::style::pick("🏆 ", ""),
+            crate::style::name(label(&w.variant)),
+            crate::style::bold(format!("{:.1}", w.score)),
             w.baseline
         );
     }
@@ -445,7 +446,12 @@ async fn cache_step(client: &Client, steps: &mut Vec<CacheStep>, name: &str, bod
 
 fn report_cache(cfg: &Config, record: &CacheRecord) {
     if let Some(reason) = &record.failed {
-        println!("{}: FAILED {reason}", label(&record.run.variant));
+        println!(
+            "{}{}: {}",
+            crate::style::pick("❌ ", ""),
+            crate::style::name(label(&record.run.variant)),
+            crate::style::bad(format!("FAILED {reason}"))
+        );
         return;
     }
     let previous = history::read::<CacheRecord>(cfg, &record.run.model, "cache")
@@ -454,7 +460,7 @@ fn report_cache(cfg: &Config, record: &CacheRecord) {
         .find(|r| {
             r.run.variant == record.run.variant && r.prompts_sha == record.prompts_sha && r.failed.is_none()
         });
-    println!("{}:", label(&record.run.variant));
+    println!("{}:", crate::style::name(label(&record.run.variant)));
     for s in &record.steps {
         let before = previous
             .as_ref()
@@ -476,11 +482,11 @@ fn print_cache_table(results: &[CacheRecord]) {
     for s in &first.steps {
         header.push_str(&format!(" {:>9}", s.step.split_whitespace().next().unwrap_or("")));
     }
-    println!("{header}");
+    println!("{}", crate::style::bold(header));
     for r in results {
         let mut line = format!("{:<36}", label(&r.run.variant));
         if r.failed.is_some() {
-            line.push_str(" failed");
+            line.push_str(&crate::style::bad(" failed"));
         }
         for s in &r.steps {
             line.push_str(&format!(" {:>9}", s.processed));
@@ -670,9 +676,10 @@ fn pick(results: &[SpeedRecord]) -> Option<Winner> {
             let lost = regressions(b, s);
             if !lost.is_empty() {
                 println!(
-                    "{}: not eligible, slower on {}",
-                    label(&r.run.variant),
-                    lost.join(", ")
+                    "{}{}: {}",
+                    crate::style::pick("🐢 ", ""),
+                    crate::style::name(label(&r.run.variant)),
+                    crate::style::warn(format!("not eligible, slower on {}", lost.join(", ")))
                 );
             }
         }
@@ -706,9 +713,10 @@ fn regressions(base: &Speed, s: &Speed) -> Vec<String> {
 fn report_one(cfg: &Config, record: &SpeedRecord) {
     let Some(s) = &record.result else {
         println!(
-            "{}: FAILED {}",
-            label(&record.run.variant),
-            record.failed.as_deref().unwrap_or("")
+            "{}{}: {}",
+            crate::style::pick("❌ ", ""),
+            crate::style::name(label(&record.run.variant)),
+            crate::style::bad(format!("FAILED {}", record.failed.as_deref().unwrap_or("")))
         );
         return;
     };
@@ -719,20 +727,26 @@ fn report_one(cfg: &Config, record: &SpeedRecord) {
             r.run.variant == record.run.variant && r.prompts_sha == record.prompts_sha && r.result.is_some()
         });
     let prev = previous.as_ref().and_then(|p| p.result.as_ref());
+    // Coloured against run-to-run noise (~2%): green faster, red slower, dim the same.
     let delta = |new: f64, old: Option<f64>| match old {
-        Some(old) if old > 0.0 => format!(" ({:+.1}%)", (new / old - 1.0) * 100.0),
+        Some(old) if old > 0.0 => {
+            let change = new / old - 1.0;
+            crate::style::delta(change, 0.02, true, format!(" ({:+.1}%)", change * 100.0))
+        }
         _ => String::new(),
     };
+    let b = |v: f64| crate::style::bold(format!("{v:.1}"));
     println!(
-        "{}: prose {:.1} ±{:.1}{}, code {:.1} ±{:.1}{}, edit {:.1} ±{:.1}{}, prompt {:.0}{} tok/s, MTP {}, load {:.0} s, VRAM {}",
-        label(&record.run.variant),
-        s.tg,
+        "{}{}: prose {} ±{:.1}{}, code {} ±{:.1}{}, edit {} ±{:.1}{}, prompt {:.0}{} tok/s, MTP {}, load {:.0} s, VRAM {}",
+        crate::style::pick("📊 ", ""),
+        crate::style::name(label(&record.run.variant)),
+        b(s.tg),
         s.tg_stdev,
         delta(s.tg, prev.map(|p| p.tg)),
-        s.tg_code,
+        b(s.tg_code),
         s.tg_code_stdev,
         delta(s.tg_code, prev.map(|p| p.tg_code)),
-        s.tg_edit,
+        b(s.tg_edit),
         s.tg_edit_stdev,
         delta(s.tg_edit, prev.map(|p| p.tg_edit)),
         s.pp_long,
@@ -751,22 +765,28 @@ fn report_one(cfg: &Config, record: &SpeedRecord) {
     if let Some(p) = &previous {
         let changes = record.run.changes_since(&p.run);
         println!(
-            "    vs {} ({}): {}",
-            &p.run.date[..10],
-            history::short(&p.run.build.commit),
-            if changes.is_empty() {
-                "nothing changed (noise)".into()
-            } else {
-                changes.join(", ")
-            }
+            "    {}",
+            crate::style::dim(format!(
+                "vs {} ({}): {}",
+                &p.run.date[..10],
+                history::short(&p.run.build.commit),
+                if changes.is_empty() {
+                    "nothing changed (noise)".into()
+                } else {
+                    changes.join(", ")
+                }
+            ))
         );
     }
 }
 
 fn print_table(results: &[SpeedRecord]) {
     println!(
-        "\n{:<36} {:>7} {:>7} {:>7} {:>7} {:>5} {:>7}",
-        "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
+        "\n{}",
+        crate::style::bold(format!(
+            "{:<36} {:>7} {:>7} {:>7} {:>7} {:>5} {:>7}",
+            "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
+        ))
     );
     for r in results {
         match &r.result {
@@ -783,9 +803,9 @@ fn print_table(results: &[SpeedRecord]) {
                 s.vram_mib.map(|m| m.to_string()).unwrap_or_else(|| "?".into())
             ),
             None => println!(
-                "{:<36} failed: {}",
+                "{:<36} {}",
                 label(&r.run.variant),
-                r.failed.as_deref().unwrap_or("")
+                crate::style::bad(format!("failed: {}", r.failed.as_deref().unwrap_or("")))
             ),
         }
     }
@@ -802,8 +822,11 @@ fn print_history(cfg: &Config, id: &str, json_out: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "{:<17} {:<9} {:<30} {:>6} {:>6} {:>6} {:>6} {:>5} {:>6}",
-        "date", "llama.cpp", "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
+        "{}",
+        crate::style::bold(format!(
+            "{:<17} {:<9} {:<30} {:>6} {:>6} {:>6} {:>6} {:>5} {:>6}",
+            "date", "llama.cpp", "variant", "prose", "code", "edit", "prompt", "MTP", "VRAM"
+        ))
     );
     for r in &records {
         let date = r.run.date.get(..16).unwrap_or(&r.run.date).replace('T', " ");
@@ -821,7 +844,11 @@ fn print_history(cfg: &Config, id: &str, json_out: bool) -> Result<ExitCode> {
                     .unwrap_or_else(|| "-".into()),
                 s.vram_mib.map(|m| m.to_string()).unwrap_or_else(|| "?".into())
             ),
-            None => println!("{date:<17} {commit:<9} {:<30} failed", label(&r.run.variant)),
+            None => println!(
+                "{date:<17} {commit:<9} {:<30} {}",
+                label(&r.run.variant),
+                crate::style::bad("failed")
+            ),
         }
     }
     Ok(ExitCode::SUCCESS)

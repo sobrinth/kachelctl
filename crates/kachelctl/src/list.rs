@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use config::Config;
 use serde::Serialize;
 
-use crate::Result;
+use crate::{Result, style};
 
 #[derive(Debug, Serialize)]
 struct Row {
@@ -61,21 +61,36 @@ pub fn list(cfg: &Config, json: bool) -> Result<ExitCode> {
             .unwrap_or_else(|| "-".into());
         let mut notes = Vec::new();
         if !r.downloaded {
-            notes.push("not downloaded".to_owned());
+            notes.push(style::warn("not downloaded"));
         }
         if r.provenance == config::Provenance::Community {
-            notes.push("community".to_owned());
+            notes.push(style::dim("community"));
         }
         let notes = if notes.is_empty() {
             String::new()
         } else {
-            format!("  [{}]", notes.join(", "))
+            format!(
+                "  {}{}{}",
+                style::dim("["),
+                notes.join(&style::dim(", ")),
+                style::dim("]")
+            )
         };
+        let marker = match (r.default, style::out()) {
+            (true, true) => "⭐",
+            (false, true) => "  ",
+            (true, false) => "*",
+            (false, false) => " ",
+        };
+        let id = format!("{:width$}", r.id);
         println!(
-            "{} {:width$}  {:>5}  {}{notes}",
-            if r.default { "*" } else { " " },
-            r.id,
-            context,
+            "{marker} {}  {}  {}{notes}",
+            if r.default {
+                style::name(id)
+            } else {
+                style::accent(id)
+            },
+            style::bold(format!("{context:>5}")),
             r.description.as_deref().unwrap_or(""),
         );
     }

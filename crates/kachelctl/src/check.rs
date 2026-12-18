@@ -322,20 +322,41 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
+        use crate::style;
         for f in &findings.0 {
-            let level = match f.level {
-                Level::Error => "error  ",
-                Level::Warning => "warning",
+            let (level, message) = match f.level {
+                Level::Error => ("error", style::bad(&f.message)),
+                Level::Warning => ("warning", style::warn(&f.message)),
             };
-            let model = f.model.as_deref().map(|m| format!("{m}: ")).unwrap_or_default();
-            println!("{level} [{}] {model}{}", f.id, f.message);
+            let model = f
+                .model
+                .as_deref()
+                .map(|m| format!("{}: ", style::accent(m)))
+                .unwrap_or_default();
+            println!(
+                "{} {} {model}{message}",
+                style::level(level),
+                style::dim(format!("[{}]", f.id))
+            );
         }
-        println!(
-            "{} models, {} builds checked: {errors} errors, {warnings} warnings ({})",
+        let text = format!(
+            "{} models, {} builds checked: {errors} errors, {warnings} warnings",
             cfg.registry.models.len(),
             flags.len(),
-            cfg.dir.display()
         );
+        let dir = format!("({})", cfg.dir.display());
+        if style::out() {
+            let (marker, text) = if errors > 0 {
+                ("💥", style::bad(text))
+            } else if warnings > 0 {
+                ("👀", style::warn(text))
+            } else {
+                ("🚀", style::good(text))
+            };
+            println!("{marker} {text} {}", style::dim(dir));
+        } else {
+            println!("{text} {dir}");
+        }
     }
     Ok(if errors > 0 {
         ExitCode::FAILURE

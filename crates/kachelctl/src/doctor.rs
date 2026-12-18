@@ -326,12 +326,20 @@ pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
         );
     } else {
         for f in &r.0 {
-            let level = match f.level {
-                Level::Ok => "ok     ",
-                Level::Warning => "warning",
-                Level::Error => "error  ",
+            let (level, message) = match f.level {
+                Level::Ok => ("ok", f.message.clone()),
+                Level::Warning => ("warning", crate::style::warn(&f.message)),
+                Level::Error => ("error", crate::style::bad(&f.message)),
             };
-            println!("{level} [{}] {}", f.id, f.message);
+            println!(
+                "{} {} {message}",
+                crate::style::level(level),
+                crate::style::dim(format!("[{}]", f.id))
+            );
+        }
+        if crate::style::out() {
+            let warnings = r.0.iter().filter(|f| f.level == Level::Warning).count();
+            println!("\n{}", summary(r.0.len(), errors, warnings));
         }
     }
     Ok(if errors > 0 {
@@ -339,4 +347,17 @@ pub fn doctor(cfg: &Config, json: bool) -> Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Closing line on a terminal: counts, coloured by the worst finding.
+pub(crate) fn summary(total: usize, errors: usize, warnings: usize) -> String {
+    use crate::style;
+    let text = format!("{total} checks: {errors} errors, {warnings} warnings");
+    if errors > 0 {
+        format!("💥 {}", style::bad(text))
+    } else if warnings > 0 {
+        format!("👀 {}", style::warn(text))
+    } else {
+        format!("🚀 {}", style::good(text))
+    }
 }

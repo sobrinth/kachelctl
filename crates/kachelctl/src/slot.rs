@@ -153,7 +153,9 @@ async fn save(cfg: &Config, name: &str) -> Result<ExitCode> {
         source,
     })?;
     println!(
-        "saved {name}: {} tokens of {}, {} MB in {:.0} ms",
+        "{}saved {}: {} tokens of {}, {} MB in {:.0} ms",
+        crate::style::pick("💾 ", ""),
+        crate::style::name(name),
         meta.tokens,
         meta.model,
         meta.bytes / 1_000_000,
@@ -189,7 +191,9 @@ async fn restore(cfg: &Config, name: &str, force: bool) -> Result<ExitCode> {
     }
     let r = action(&client, "restore", name).await?;
     println!(
-        "restored {name}: {} tokens in {:.0} ms; a request that starts with the same context continues from there",
+        "{}restored {}: {} tokens in {:.0} ms; a request that starts with the same context continues from there",
+        crate::style::pick("📂 ", ""),
+        crate::style::name(name),
         r["n_restored"].as_u64().unwrap_or(0),
         r["timings"]["restore_ms"].as_f64().unwrap_or(0.0)
     );
@@ -228,7 +232,8 @@ fn list(json_out: bool) -> Result<ExitCode> {
     }
     for (name, m) in rows {
         println!(
-            "{name:<24} {:<14} {:>7} tokens {:>6} MB  {}",
+            "{} {:<14} {:>7} tokens {:>6} MB  {}",
+            crate::style::name(format!("{name:<24}")),
             m.model,
             m.tokens,
             m.bytes / 1_000_000,

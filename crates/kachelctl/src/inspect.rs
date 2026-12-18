@@ -187,7 +187,7 @@ pub fn inspect(cfg: &Config, args: InspectArgs, json_out: bool) -> Result<ExitCo
     if let Some(model) = &model {
         println!(
             "{}{}",
-            model.id,
+            crate::style::name(&model.id),
             model
                 .description
                 .as_deref()
@@ -197,7 +197,7 @@ pub fn inspect(cfg: &Config, args: InspectArgs, json_out: bool) -> Result<ExitCo
     }
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
     for (k, v) in &rows {
-        println!("  {k:width$}  {v}");
+        println!("  {}  {v}", crate::style::accent(format!("{k:width$}")));
     }
     if args.all {
         println!();

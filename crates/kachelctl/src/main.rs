@@ -25,6 +25,7 @@ mod serve;
 mod server;
 mod slot;
 mod status;
+mod style;
 mod supervise;
 mod verified;
 
@@ -36,7 +37,11 @@ use config::{Config, Model};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(version = env!("KACHELCTL_VERSION"), about = "Configure, start and supervise llama.cpp")]
+#[command(
+    version = env!("KACHELCTL_VERSION"),
+    about = "Configure, start and supervise llama.cpp",
+    styles = style::clap_styles()
+)]
 struct Cli {
     /// Directory with harness.toml and models.toml [default: nearest one from the cwd up, else ~/.config/kachelctl]
     #[arg(long, global = true, env = "KACHEL_CONFIG_DIR", value_name = "DIR")]
@@ -44,6 +49,9 @@ struct Cli {
     /// Machine-readable output on stdout
     #[arg(long, global = true)]
     json: bool,
+    /// Colours and emoji in human output [env: NO_COLOR turns them off]
+    #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
+    color: style::ColorChoice,
     #[command(subcommand)]
     command: Command,
 }
@@ -139,16 +147,28 @@ fn main() -> ExitCode {
             nix::sys::signal::SigHandler::SigDfl,
         )
     };
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
-        .with_target(false)
-        .init();
-
     // `COMPLETE=fish kachelctl | source`: completion requests are answered here and exit.
     clap_complete::CompleteEnv::with_factory(Cli::command).complete();
     let cli = Cli::parse();
+    style::init(cli.color, cli.json);
+    let filter = || EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // `serve` keeps tracing's default lines with timestamps even on a terminal: they end up in the
+    // journal under `start`, and `kachelctl logs` parses that shape.
+    let serving = matches!(cli.command, Command::Serve(_));
+    if style::err() && !serving {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter())
+            .with_writer(std::io::stderr)
+            .event_format(style::Pretty)
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter())
+            .with_writer(std::io::stderr)
+            .with_ansi(style::err())
+            .with_target(false)
+            .init();
+    }
     match run(cli) {
         Ok(code) => code,
         Err(err) => {

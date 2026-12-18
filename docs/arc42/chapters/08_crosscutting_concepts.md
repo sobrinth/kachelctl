@@ -87,6 +87,10 @@ the effective chat template per model, so silent template changes in re-uploads 
   (clippy deny).
 - `tracing` with env-filter (`RUST_LOG`). Logs go to stderr in plain format, which journald accepts as is.
 - Every command supports `--json` for scripting. `doctor` findings have stable ids (e.g. `cuda.nvcc-missing`).
+- Human output is styled on a terminal (colours, emoji markers; `style.rs`) and byte-for-byte plain when
+  piped, with `--json`, with `NO_COLOR` or `--color never`. Only emoji with `Emoji_Presentation` (always two
+  cells wide) are used, never `U+FE0F` variants like `⚠️`, whose width terminals and tmux disagree on. `serve`
+  keeps tracing's timestamped format, which `logs` parses.
 
 ## Process supervision
 

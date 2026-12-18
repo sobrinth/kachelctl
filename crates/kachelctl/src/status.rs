@@ -90,18 +90,40 @@ pub async fn status(cfg: &Config, json_out: bool) -> Result<ExitCode> {
 }
 
 fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
+    use crate::style;
     let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("?").to_owned();
-    let sleeping = if o.get("sleeping") == Some(&json!(true)) {
-        " (sleeping: model unloaded after idle, the next request loads it again)"
-    } else {
-        ""
+    // Row labels: `server   ` plain; `🟢 server   ` styled (the emoji is two cells wide).
+    let label = |emoji: &str, word: &str| {
+        if style::out() {
+            format!("{emoji} {} ", style::bold(format!("{word:8}")))
+        } else {
+            format!("{word:8} ")
+        }
     };
-    println!("server   {} {}{sleeping}", s("url"), s("state"));
+    let cont = style::pick("            ", "         ");
+    let asleep = o.get("sleeping") == Some(&json!(true));
+    let sleeping = if asleep {
+        style::dim(" (sleeping: model unloaded after idle, the next request loads it again)")
+    } else {
+        String::new()
+    };
+    let state = s("state");
+    let (server_emoji, state_text) = match state.as_str() {
+        "up" if asleep => ("💤", style::warn(&state)),
+        "up" => ("🟢", style::good(&state)),
+        _ => ("🔴", style::bad(&state)),
+    };
+    println!(
+        "{}{} {state_text}{sleeping}",
+        label(server_emoji, "server"),
+        style::accent(s("url"))
+    );
     if let Some(bg) = o.get("background") {
         let runs = bg["runs"].as_str().unwrap_or("?");
         println!(
-            "         background unit: {} ({runs}); kachelctl logs | stop",
-            bg["state"].as_str().unwrap_or("?")
+            "{cont}background unit: {} ({runs}); {}",
+            bg["state"].as_str().unwrap_or("?"),
+            style::dim("kachelctl logs | stop")
         );
     }
     if o.get("state") == Some(&json!("up")) {
@@ -116,7 +138,7 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                     )
                 })
                 .collect();
-            println!("models   {}", list.join(", "));
+            println!("{}{}", label("🧠", "models"), list.join(", "));
         } else {
             let model = s("model");
             let pinned = o
@@ -128,13 +150,27 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                 })
                 .unwrap_or("?");
             let ctx = o.get("n_ctx").map(Value::to_string).unwrap_or_default();
+            let pinned = if pinned == "pinned" {
+                style::good(pinned)
+            } else {
+                style::warn(pinned)
+            };
             println!(
-                "model    {model}, context {ctx}, {pinned}, llama.cpp {}",
+                "{}{}, context {}, {pinned}, llama.cpp {}",
+                label("🧠", "model"),
+                style::name(model),
+                style::bold(ctx),
                 s("build")
             );
         }
         if let Some(slots) = o.get("slots") {
-            println!("slots    {} busy of {}", slots["busy"], slots["total"]);
+            let busy = slots["busy"].as_u64().unwrap_or(0);
+            let busy_text = if busy > 0 {
+                style::warn(busy.to_string())
+            } else {
+                busy.to_string()
+            };
+            println!("{}{busy_text} busy of {}", label("🧵", "slots"), slots["total"]);
         }
         if let Some(adm) = o.get("admission") {
             let g = |k: &str| adm.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -145,7 +181,8 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                     .unwrap_or(0)
             };
             println!(
-                "admission on (hold {}s): {} waiting, {} in flight ({} tokens reserved); since start: {} admitted ({} after hold, {} clamped), {} 429, {} overflow, {} fail-open",
+                "{}on (hold {}s): {} waiting, {} in flight ({} tokens reserved); since start: {} admitted ({} after hold, {} clamped), {} 429, {} overflow, {} fail-open",
+                label("🚦", "admission"),
                 g("hold_secs"),
                 g("queue"),
                 g("active"),
@@ -165,7 +202,7 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                 adm.get("idle_cache").and_then(Value::as_u64),
             ) {
                 println!(
-                    "         pool {pool}: {used} used (processing), {idle} idle cache (evictable), snapshot {}s ago",
+                    "{cont}pool {pool}: {used} used (processing), {idle} idle cache (evictable), snapshot {}s ago",
                     adm.get("snapshot_age_secs").and_then(Value::as_u64).unwrap_or(0)
                 );
             }
@@ -188,15 +225,15 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                 f("generated_tokens").unwrap_or(0.0)
             )];
             if let Some(pp) = f("prompt_tok_s") {
-                parts.push(format!("prompt {pp:.0} tok/s"));
+                parts.push(format!("prompt {} tok/s", style::bold(format!("{pp:.0}"))));
             }
             if let Some(tg) = f("generation_tok_s") {
-                parts.push(format!("generation {tg:.1} tok/s"));
+                parts.push(format!("generation {} tok/s", style::bold(format!("{tg:.1}"))));
             }
             if let Some(acc) = f("draft_acceptance") {
                 parts.push(format!("drafts accepted {:.0}%", acc * 100.0));
             }
-            println!("served   {}", parts.join(", "));
+            println!("{}{}", label("⚡", "served"), parts.join(", "));
         }
     }
     if let Some(devices) = o.get("gpu").and_then(Value::as_array) {
@@ -210,10 +247,18 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
                 .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with("llama")))
                 .map(|p| format!("{} {} MiB", p["name"].as_str().unwrap_or("?"), p["used_mib"]))
                 .collect();
+            let used = total.saturating_sub(free);
+            let bar = style::bar(used, total, 12);
             println!(
-                "gpu      {}: {} of {total} MiB used{}",
+                "{}{}: {}{} of {total} MiB used{}",
+                label("🎮", "gpu"),
                 d["name"].as_str().unwrap_or("?"),
-                total.saturating_sub(free),
+                if bar.is_empty() {
+                    String::new()
+                } else {
+                    format!("{bar} ")
+                },
+                style::bold(used.to_string()),
                 if procs.is_empty() {
                     String::new()
                 } else {

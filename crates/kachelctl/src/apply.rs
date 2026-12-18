@@ -63,14 +63,18 @@ pub fn apply(cfg: &Config, id: &str, sets: &[String]) -> Result<()> {
             return Err(Error::Refused(format!("--apply: models.toml restored: {why}")));
         }
     }
-    println!("\nmodels.toml [models.{id}] updated (review, then commit):");
+    println!(
+        "\n{}models.toml [models.{}] updated (review, then commit):",
+        crate::style::pick("📝 ", ""),
+        crate::style::name(id)
+    );
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();
     for line in old_lines.iter().filter(|l| !new_lines.contains(l)) {
-        println!("  - {line}");
+        println!("  {}", crate::style::bad(format!("- {line}")));
     }
     for line in new_lines.iter().filter(|l| !old_lines.contains(l)) {
-        println!("  + {line}");
+        println!("  {}", crate::style::good(format!("+ {line}")));
     }
     warn!("comments next to changed values may now be outdated");
     Ok(())

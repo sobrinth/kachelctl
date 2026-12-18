@@ -429,9 +429,21 @@ fn label(variant: &[String]) -> String {
 fn report_kld(cfg: &Config, record: &KldRecord) {
     let r = &record.result;
     println!(
-        "{}: KLD {:.4} (99%: {:.3}), same top {:.1}%, PPL ×{:.4}",
-        label(&record.run.variant),
-        r.kld_mean.max(0.0), // tiny negative values are float noise
+        "{}{}: KLD {} (99%: {:.3}), same top {:.1}%, PPL ×{:.4}",
+        crate::style::pick("🔬 ", ""),
+        crate::style::name(label(&record.run.variant)),
+        // Thresholds from the "Read:" note printed after the KLD runs.
+        {
+            let kld = r.kld_mean.max(0.0); // tiny negative values are float noise
+            let text = format!("{kld:.4}");
+            if kld < 0.005 {
+                crate::style::good(text)
+            } else if kld < 0.05 {
+                crate::style::warn(text)
+            } else {
+                crate::style::bad(text)
+            }
+        },
         r.kld_99,
         r.same_top,
         r.ppl_ratio
@@ -519,7 +531,17 @@ async fn prompt_suite(cfg: &Config, id: &str, args: &QualityArgs) -> Result<Prom
     let mut results = Vec::new();
     for prompt in &prompts.suite {
         let result = ask_one(&client, prompt, &answers).await?;
-        println!("  {:<20} {:<6} {}", result.id, result.verdict, result.note);
+        let verdict = format!("{:<6}", result.verdict);
+        let verdict = match result.verdict.as_str() {
+            "pass" => format!("{}{}", crate::style::pick("✅ ", ""), crate::style::good(verdict)),
+            "fail" => format!("{}{}", crate::style::pick("❌ ", ""), crate::style::bad(verdict)),
+            _ => format!("{}{}", crate::style::pick("👀 ", ""), crate::style::warn(verdict)),
+        };
+        println!(
+            "  {:<20} {verdict} {}",
+            result.id,
+            crate::style::dim(&result.note)
+        );
         results.push(result);
     }
     srv.stop(Duration::from_secs(server.shutdown_grace_secs)).await;
