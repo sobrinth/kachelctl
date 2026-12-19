@@ -23,8 +23,10 @@ workstation (reference: RTX 5070 Ti 16 GB, 128 GB RAM, Arch-based Linux)
 ## Network
 
 - **Default:** `127.0.0.1:8642`, no API key needed.
-- **LAN or other devices:** bind `0.0.0.0` **only together with** `api_key_file` in `harness.toml` (`serve` refuses
-  otherwise). *Unverified:* whether `--api-key` also protects `/metrics` and `/slots`. Test this before exposing them.
+- **LAN or other devices:** bind `0.0.0.0` together with `api_key_file` in `harness.toml`, or, on a trusted LAN,
+  with `allow_unauthenticated = true` plus a firewall rule limiting the port to one interface, e.g.
+  `ufw allow in on eno1 to any port 8642 proto tcp` (`serve` refuses if neither is set). The internal llama-server port
+  stays on loopback. *Unverified:* whether `--api-key` also protects `/metrics` and `/slots`. Test this before exposing them.
 - **Remote:** out of scope. If ever needed, put it behind a reverse proxy with auth instead of exposing llama-server
   directly.
 

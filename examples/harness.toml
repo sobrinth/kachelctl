@@ -9,9 +9,10 @@ models_dir = "~/models"          # flat store: <models_dir>/<org>/<repo>/<path i
 default_model = "qwen4"            # `kachelctl serve` without a model
 
 [server]
-host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file is required
+host = "127.0.0.1"               # 0.0.0.0 for the LAN: then api_key_file (or allow_unauthenticated) is required
 port = 8642                      # ADR default port; the client-facing port (the coordinator takes it when [server.proxy] is on)
 # api_key_file = "~/.config/kachelctl/api-keys"   # one key per line, never in this repo
+# allow_unauthenticated = true   # non-local host without keys: trusted LAN only, limit the port with a firewall
 fit_target_mib = 2048            # VRAM --fit leaves free (desktop and browser grow; a 2.4 GB desktop
                                  # once OOMed a tight fit). Only models without n-cpu-moe/cpu-moe use it:
                                  # those pin the split (fit off), so this is headroom for future models.

@@ -602,7 +602,7 @@ impl Coordinator {
 /// Runs the coordinator on `server.port` with llama-server on `server.proxy.internal_port`.
 pub async fn spawn(server: &ServerCfg, model: &str) -> Result<Handle> {
     let proxy: &ProxyCfg = &server.proxy;
-    let host = crate::serve::health_host(&server.host);
+    let host = server.llama_host();
     let host = if host.contains(':') {
         format!("[{host}]")
     } else {
@@ -648,7 +648,7 @@ pub async fn spawn(server: &ServerCfg, model: &str) -> Result<Handle> {
     let accept = tokio::spawn(accept_loop(coord.clone(), listener, shutdown_tx.subscribe()));
     info!(
         "admission coordinator on http://{}:{} (llama-server on internal port {}, model {model}): hold {}s, reserve {} tokens (cap {}), retry-after {}s",
-        host,
+        server.host,
         server.port,
         proxy.internal_port,
         proxy.hold_secs,

@@ -67,13 +67,23 @@ pub fn check(cfg: &Config, json: bool) -> Result<ExitCode> {
             format!("default_model `{}` is not in models.toml", harness.default_model),
         );
     }
-    if !harness.server.is_loopback() && harness.server.api_key_file.is_none() {
+    if !harness.server.is_exposure_allowed() {
         findings.error(
             None,
             "server.public-without-key",
             format!(
-                "host {} is reachable from outside, set server.api_key_file",
+                "host {} is reachable from outside, set server.api_key_file \
+                 (or server.allow_unauthenticated = true for a trusted LAN)",
                 harness.server.host
+            ),
+        );
+    } else if !harness.server.is_loopback() && harness.server.api_key_file.is_none() {
+        findings.warning(
+            None,
+            "server.public-unauthenticated",
+            format!(
+                "host {} without API keys (allow_unauthenticated): restrict port {} with a firewall",
+                harness.server.host, harness.server.port
             ),
         );
     }

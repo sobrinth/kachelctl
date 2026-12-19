@@ -110,8 +110,10 @@ the effective chat template per model, so silent template changes in re-uploads 
 
 ## Security
 
-- Default bind is `127.0.0.1`. Non-local binding requires `api_key_file`; the coordinator checks the key itself before
-  counting anything.
+- Default bind is `127.0.0.1`. Non-local binding requires `api_key_file` (the coordinator checks the key itself before
+  counting anything) or the explicit opt-in `allow_unauthenticated = true` (`serve` warns, `check` reports a
+  warning; restrict the port with a firewall). With the coordinator on, llama-server binds loopback only, so its
+  internal port cannot bypass admission or the key check.
 - Secrets (HF token, API key) come from the environment or a file outside the repo, never from committed config.
 - Downloaded GGUFs are data. Chat templates inside them are Jinja executed by llama.cpp's own engine. Uncensored
   (abliterated) community models are marked in the registry (`provenance = "community"`).

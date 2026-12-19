@@ -187,4 +187,4 @@ These are the values recommended by Unsloth/Qwen. Change one value at a time.
 - **nvcc complains about the gcc version** (`unsupported GNU version`; system gcc is 16): `sudo pacman -S gcc14`, set `host_compiler = "/usr/bin/g++-14"` in `harness.toml`, then `kachelctl build --force`.
 - **A flag is rejected after an update**: llama.cpp renames flags from time to time. `kachelctl check` lists args the pinned build does not know; rename them in `models.toml`.
 - **A model file changed or is corrupt**: `kachelctl check` compares against `kachel.lock`; `kachelctl pull <model>` re-fetches what does not match.
-- **Reach it from other devices**: `host = "0.0.0.0"` and `api_key_file` in `harness.toml` (`serve` refuses a non-local host without a key).
+- **Reach it from other devices**: `host = "0.0.0.0"` and `api_key_file` in `harness.toml` (`serve` refuses a non-local host without a key), or, on a trusted LAN without a key, `allow_unauthenticated = true` plus a firewall rule (`sudo ufw allow in on eno1 to any port 8642 proto tcp`).

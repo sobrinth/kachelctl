@@ -87,7 +87,8 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
   prompt-cache hits, the coordinator's queue and pool usage, and VRAM. `ask` streams one prompt, with the thinking
   dimmed and speed and drafts at the end.
 - **Local by default.** It binds to `127.0.0.1`. A non-local `host` requires `api_key_file` (keys stay outside the
-  config). The example config allows only same-origin browser requests (`cors-origins`).
+  config), or the explicit opt-in `allow_unauthenticated = true` for a trusted LAN behind a firewall. Behind the
+  coordinator, llama-server itself always stays on loopback. The example config allows only same-origin browser requests (`cors-origins`).
 
 ### Measuring
 

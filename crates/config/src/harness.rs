@@ -65,8 +65,11 @@ impl Default for LlamaCppSettings {
 pub struct Server {
     pub host: String,
     pub port: u16,
-    /// File with API keys, one per line (passed as `--api-key-file`). Required for a non-loopback host.
+    /// File with API keys, one per line (passed as `--api-key-file`). Required for a non-loopback host
+    /// unless `allow_unauthenticated` is set.
     pub api_key_file: Option<PathBuf>,
+    /// Explicit opt-in to a non-loopback host without API keys (a trusted LAN behind a firewall).
+    pub allow_unauthenticated: bool,
     /// MiB of VRAM `--fit` leaves free for the desktop.
     pub fit_target_mib: u32,
     /// How long a start may take until `/health` answers (a cold load of a big model takes minutes).
@@ -86,6 +89,7 @@ impl Default for Server {
             host: "127.0.0.1".into(),
             port: 8642,
             api_key_file: None,
+            allow_unauthenticated: false,
             fit_target_mib: 1536,
             health_timeout_secs: 900,
             shutdown_grace_secs: 30,
@@ -156,6 +160,23 @@ impl Server {
         matches!(self.host.as_str(), "127.0.0.1" | "::1" | "localhost")
     }
 
+    /// Whether `serve` may start: a loopback host, an API key, or the explicit opt-in.
+    pub fn is_exposure_allowed(&self) -> bool {
+        self.is_loopback() || self.api_key_file.is_some() || self.allow_unauthenticated
+    }
+
+    /// The host llama-server itself binds: loopback behind the coordinator (only the coordinator
+    /// is exposed, so nothing bypasses admission), `host` otherwise.
+    pub fn llama_host(&self) -> &str {
+        if !self.proxy.enabled {
+            &self.host
+        } else if self.host.contains(':') {
+            "::1"
+        } else {
+            "127.0.0.1"
+        }
+    }
+
     /// The port llama-server itself listens on: the coordinator's internal port when the proxy is
     /// enabled, `port` otherwise. Clients always use `port`.
     pub fn llama_port(&self) -> u16 {
@@ -178,4 +199,38 @@ pub struct Build {
     pub releases: Option<String>,
     /// Unmanaged build: use the binaries in this directory as they are (not pinned, `build` refuses).
     pub bin: Option<PathBuf>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(host: &str, proxy: bool) -> Server {
+        let mut s = Server {
+            host: host.into(),
+            ..Server::default()
+        };
+        s.proxy.enabled = proxy;
+        s
+    }
+
+    #[test]
+    fn llama_server_stays_on_loopback_behind_the_coordinator() {
+        assert_eq!(server("0.0.0.0", true).llama_host(), "127.0.0.1");
+        assert_eq!(server("192.168.0.10", true).llama_host(), "127.0.0.1");
+        assert_eq!(server("::", true).llama_host(), "::1");
+        assert_eq!(server("0.0.0.0", false).llama_host(), "0.0.0.0");
+    }
+
+    #[test]
+    fn non_loopback_needs_a_key_or_the_opt_in() {
+        assert!(server("127.0.0.1", true).is_exposure_allowed());
+        let mut s = server("0.0.0.0", true);
+        assert!(!s.is_exposure_allowed());
+        s.allow_unauthenticated = true;
+        assert!(s.is_exposure_allowed());
+        s.allow_unauthenticated = false;
+        s.api_key_file = Some("/k".into());
+        assert!(s.is_exposure_allowed());
+    }
 }

@@ -35,11 +35,18 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
     // With the proxy on, llama-server listens on the internal port and the coordinator takes
     // `server.port` (ADR 2026_12_17_kv_admission_coordinator).
     let llama_port = server.llama_port();
-    if !server.is_loopback() && server.api_key_file.is_none() {
+    if !server.is_exposure_allowed() {
         return Err(Error::Refused(format!(
-            "host {} is reachable from outside: set server.api_key_file in harness.toml",
+            "host {} is reachable from outside: set server.api_key_file in harness.toml \
+             (or server.allow_unauthenticated = true for a trusted LAN)",
             server.host
         )));
+    }
+    if !server.is_loopback() && server.api_key_file.is_none() {
+        warn!(
+            "host {} without API keys: anyone who can reach port {} can use the server",
+            server.host, server.port
+        );
     }
     // Extra args are appended after the rendered ones and would win: they must not override what
     // kachelctl sets itself (especially --host, which the loopback guard above depends on).
@@ -70,7 +77,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         model: &p.model.files[0],
         mmproj: p.model.mmproj.as_deref(),
         alias: id,
-        host: &server.host,
+        host: server.llama_host(),
         port: llama_port,
         api_key_file: server.api_key_file.as_deref(),
         slot_save_path: slots.as_deref(),
@@ -110,7 +117,7 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
     let code = supervise::run(Supervision {
         program: &rendered.program,
         argv: &rendered.argv,
-        health_host: health_host(&server.host),
+        health_host: health_host(server.llama_host()),
         health_port: llama_port,
         port: server.port,
         health_timeout: Duration::from_secs(server.health_timeout_secs),
