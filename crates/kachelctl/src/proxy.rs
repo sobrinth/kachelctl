@@ -27,7 +27,7 @@ use http::request::Parts;
 use http_body_util::{BodyExt, Limited, StreamBody};
 use hyper::body::{Body as _, Bytes, Frame, Incoming};
 use hyper::header::{
-    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderName, HeaderValue,
+    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue, ORIGIN,
     PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, RETRY_AFTER, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
 };
 use hyper::server::conn::http1;
@@ -690,12 +690,15 @@ async fn accept_loop(coord: Arc<Coordinator>, listener: TcpListener, mut shutdow
                     warn!("coordinator: accept failed, stopping");
                     break;
                 };
+                // Which address the client connected to: the same-origin rewrite needs it.
+                let local = LocalLoopback(stream.local_addr().is_ok_and(|a| a.ip().is_loopback()));
                 let coord = coord.clone();
                 tokio::spawn(async move {
                     // hyper's service machinery wants `Result<Response, E>`; `handle` is
                     // infallible (errors become 5xx responses), so wrap in `Ok`.
-                    let service = service_fn(move |req: Request<Incoming>| {
+                    let service = service_fn(move |mut req: Request<Incoming>| {
                         let coord = coord.clone();
+                        req.extensions_mut().insert(local);
                         async move { Ok::<_, Error>(handle(coord, req).await) }
                     });
                     if let Err(e) = http1::Builder::new()
@@ -1034,6 +1037,35 @@ async fn forward_untouched(
     forward_upstream(&coord, parts, &path, &query, body, None).await
 }
 
+/// Whether the client's connection reached the coordinator on a loopback address.
+#[derive(Debug, Clone, Copy)]
+struct LocalLoopback(bool);
+
+/// llama-server's CSRF guard (`--cors-origins localhost`) accepts a browser request only when its
+/// `Origin` matches its `Host`. The coordinator rebuilds `Host` as the internal address, so a
+/// request that is same-origin for the browser (`Origin` = the `Host` it sent us) gets `Origin`
+/// rewritten to the internal address and stays same-origin; any other `Origin` passes unchanged.
+/// llama-server's DNS-rebinding guard only sees loopback connections from us, so it is mirrored
+/// here: on a loopback connection, `Host` must be `localhost` or an IP address.
+fn same_origin_rewrite(headers: &HeaderMap, local_loopback: bool, internal: &str) -> Option<HeaderValue> {
+    let origin = headers.get(ORIGIN)?.to_str().ok()?;
+    let host = headers.get(HOST)?.to_str().ok()?;
+    let (_, authority) = origin.split_once("://")?;
+    if host.is_empty() || !authority.eq_ignore_ascii_case(host) {
+        return None;
+    }
+    if local_loopback {
+        let name = match host.strip_prefix('[') {
+            Some(rest) => rest.split(']').next().unwrap_or(""),
+            None => host.split(':').next().unwrap_or(""),
+        };
+        if !name.eq_ignore_ascii_case("localhost") && name.parse::<std::net::IpAddr>().is_err() {
+            return None;
+        }
+    }
+    HeaderValue::from_str(internal).ok()
+}
+
 /// Sends one request to llama-server and streams the response back, releasing `seq` when done.
 async fn forward_upstream(
     coord: &Arc<Coordinator>,
@@ -1049,11 +1081,19 @@ async fn forward_upstream(
         url.push_str(query);
     }
     let mut builder = coord.http.request(parts.method.clone(), url);
+    let loopback = parts.extensions.get::<LocalLoopback>().is_some_and(|l| l.0);
+    let origin = same_origin_rewrite(&parts.headers, loopback, &coord.internal);
     for (name, value) in parts.headers.iter() {
         // `Content-Length` describes the *client's* body, which admission may rewrite;
         // reqwest sets the length of the forwarded body itself (chunked for the
         // untouched stream, which servers accept).
         if SKIP_HEADERS.contains(name) || *name == CONTENT_LENGTH {
+            continue;
+        }
+        if *name == ORIGIN
+            && let Some(origin) = &origin
+        {
+            builder = builder.header(ORIGIN, origin.clone());
             continue;
         }
         builder = builder.header(name.clone(), value.clone());
