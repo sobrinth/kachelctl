@@ -23,6 +23,7 @@ mod release;
 mod run;
 mod serve;
 mod server;
+mod sleep;
 mod slot;
 mod status;
 mod style;
@@ -78,6 +79,8 @@ enum Command {
     Start(serve::ServeArgs),
     /// Stop the background server
     Stop,
+    /// Put the model to sleep now: free the VRAM without waiting for the idle timer
+    Sleep,
     /// Restart the background server with the current config (same model unless one is given)
     Restart(serve::ServeArgs),
     /// Log of the background server (journald)
@@ -209,6 +212,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Start(args) if args.dry_run => runtime()?.block_on(serve::serve(&cfg, args, cli.json)),
         Command::Start(args) => runtime()?.block_on(background::start(&cfg, args)),
         Command::Stop => background::stop(),
+        Command::Sleep => runtime()?.block_on(sleep::sleep(&cfg, cli.json)),
         Command::Restart(args) => runtime()?.block_on(background::restart(&cfg, args)),
         Command::Logs { follow, lines } => background::logs(follow, lines),
         Command::Run(args) => run::run(&cfg, args, cli.json),

@@ -79,7 +79,9 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
 - **Idle sleep.** With `sleep-idle-seconds` (900 in the example), llama-server unloads the model after 15 minutes
   without requests (VRAM 13.5 GB → 0.3 GB) and reloads it on the next request (~7 s from the page cache). `status`
   and the coordinator read only endpoints that do not count as activity, so polling them never keeps the model awake
-  or wakes it.
+  or wakes it. `sleep` does it without waiting for the timer: a router unloads the model in place
+  (`POST /models/unload`), so it stays up and the next request reloads it; a single-model server has no unload
+  endpoint upstream, so there the background unit stops (`kachelctl start` brings the model back).
 - **Saved contexts.** `slot save <name>` writes the processed context (KV cache, recurrent state, checkpoints) to
   disk, and `slot restore <name>` brings it back, also after a restart. A 13k-token document is back in <0.1 s
   instead of ~5 s. Restoring into a different model is refused.
@@ -167,6 +169,7 @@ kachelctl serve [model] [--set key=value] [--dry-run] [-- llama-server args]   #
 kachelctl serve --router                         # all downloaded models, switched per request
 kachelctl start [model|--router] [--set k=v]     # same, as a systemd user unit; returns when loaded
 kachelctl stop | restart | logs [-f]
+kachelctl sleep                                  # model asleep now: VRAM free, the next request reloads it
 kachelctl run [model] [--set key=value] [-- llama-cli args]                    # chat in the terminal
 kachelctl status                                 # server, model, speeds, MTP acceptance, admission, VRAM
 kachelctl ask "prompt" [--think off] [--effort high] [--temp 0.5] [-m model]   # one prompt, streamed

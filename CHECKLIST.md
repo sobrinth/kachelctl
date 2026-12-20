@@ -90,6 +90,7 @@ kachelctl/                          (this repo)
 - Agent harness (opencode, Hermes, …): `kachelctl start qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
 - Idle sleep is on (`sleep-idle-seconds = 900` in `harness.toml [args]`): after 15 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
+- `kachelctl sleep`: the same without waiting for the timer. With `serve --router` the model is unloaded in place (`POST /models/unload`) and the server stays up; with a single model llama-server has no unload endpoint, so the background unit stops (`kachelctl start` brings the model back). Busy servers are left alone.
 - Stop: `Ctrl+C`.
 
 ## 5. Tune for speed (do once per model/quant)

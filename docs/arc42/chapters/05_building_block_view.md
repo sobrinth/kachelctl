@@ -58,6 +58,7 @@ crates/
 | `run <model>` | Terminal chat via llama-cli (same model entry) | 2 |
 | `serve [model] [--router]` | Start llama-server, single model by default, behind the admission coordinator on :8642; supervise; print the command | 2 |
 | `start`, `stop`, `restart`, `logs [-f]` | The same `serve` as a transient systemd user unit; journal | 5 |
+| `sleep` | Model asleep now: router mode unloads in place (`POST /models/unload`); single mode stops the unit (llama-server has no unload endpoint there) | 5 |
 | `status` | Up/down, sleeping, loaded models, `/props`, `/metrics`, the coordinator's `/admission`, VRAM (NVML); never `/slots` (it would keep the model awake) | 2 |
 | `ask "…" [-m model]` | One prompt to the running server: thinking, answer, tok/s, MTP acceptance | 2 |
 | completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |

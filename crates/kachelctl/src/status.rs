@@ -270,7 +270,7 @@ fn print_human(cfg: &Config, o: &serde_json::Map<String, Value>) {
 }
 
 /// Prometheus text format: `name value` lines, `#` comments.
-fn parse_metrics(text: &str) -> HashMap<String, f64> {
+pub(crate) fn parse_metrics(text: &str) -> HashMap<String, f64> {
     text.lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| {
