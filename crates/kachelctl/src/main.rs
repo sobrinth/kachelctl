@@ -25,6 +25,7 @@ mod serve;
 mod server;
 mod sleep;
 mod slot;
+mod stats;
 mod status;
 mod style;
 mod supervise;
@@ -96,6 +97,8 @@ enum Command {
     Run(run::RunArgs),
     /// Is the server up, what does it serve, how fast has it been, VRAM
     Status,
+    /// How much the server has served: this session and all-time totals across restarts
+    Stats,
     /// Send one prompt to the running server (streamed: thinking, answer, speed)
     Ask(ask::AskArgs),
     /// Measure speed on a real server (history in bench/<model>.jsonl), sweep args, --apply the winner
@@ -220,6 +223,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Quality(args) => runtime()?.block_on(quality::quality(&cfg, args, cli.json)),
         Command::Slot(command) => runtime()?.block_on(slot::slot(&cfg, command, cli.json)),
         Command::Status => runtime()?.block_on(status::status(&cfg, cli.json)),
+        Command::Stats => runtime()?.block_on(stats::stats(&cfg, cli.json)),
         Command::Ask(args) => runtime()?.block_on(ask::ask(&cfg, args, cli.json)),
         Command::Pull(args) => runtime()?.block_on(pull::pull(&cfg, args)),
         Command::Inspect(args) => inspect::inspect(&cfg, args, cli.json),

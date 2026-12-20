@@ -89,6 +89,10 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
 - **Status at a glance.** `status` shows the model, context, slots, sleep state, speeds so far, MTP acceptance,
   prompt-cache hits, the coordinator's queue and pool usage, and VRAM. `ask` streams one prompt, with the thinking
   dimmed and speed and drafts at the end.
+- **Usage stats.** `stats` shows what the server has served: the current session and all-time totals (prompt and
+  generated tokens, cache and MoE-cache hits, requests) that accumulate across restarts — `serve` samples the
+  counters every minute, so a restart or crash costs at most a minute of counting
+  ([ADR](docs/arc42/decisions/2026_12_20_stats_all_time_totals.md)).
 - **Local by default.** It binds to `127.0.0.1`. A non-local `host` requires `api_key_file` (keys stay outside the
   config), or the explicit opt-in `allow_unauthenticated = true` for a trusted LAN behind a firewall. Behind the
   coordinator, llama-server itself always stays on loopback. The example config allows only same-origin browser requests (`cors-origins`).
@@ -173,6 +177,7 @@ kachelctl stop | restart | logs [-f]
 kachelctl sleep                                  # model asleep now: VRAM free, the next request reloads it
 kachelctl run [model] [--set key=value] [-- llama-cli args]                    # chat in the terminal
 kachelctl status                                 # server, model, speeds, MTP acceptance, admission, VRAM
+kachelctl stats                                  # what it served: this session + all-time totals across restarts
 kachelctl ask "prompt" [--think off] [--effort high] [--temp 0.5] [-m model]   # one prompt, streamed
 kachelctl slot save|restore|list|rm <name>       # processed context to disk and back
 

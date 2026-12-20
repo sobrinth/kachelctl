@@ -106,6 +106,17 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
         proxy_handle = Some(crate::proxy::spawn(server, id).await?);
     }
 
+    // Accumulate what the server serves into the state dir, so `kachelctl stats` shows all-time
+    // totals across restarts (a stop or crash loses at most one sampling interval; the file is
+    // written atomically). Not in router mode: the router does not aggregate /metrics.
+    let stats_task = match crate::client::Client::new(cfg) {
+        Ok(client) => Some(crate::stats::spawn_sampler(client, crate::stats::path())),
+        Err(e) => {
+            warn!("stats sampling off ({e:#}): kachelctl stats shows stored totals only");
+            None
+        }
+    };
+
     info!(
         "model {id} (family {}, build {}): UI/API at http://{}:{}, model name `{id}`",
         p.family.as_deref().unwrap_or("?"),
@@ -127,6 +138,9 @@ pub async fn serve(cfg: &Config, args: ServeArgs, json: bool) -> Result<ExitCode
     .await?;
     if let Some(handle) = proxy_handle {
         handle.shutdown().await;
+    }
+    if let Some(task) = stats_task {
+        task.abort();
     }
     Ok(code)
 }

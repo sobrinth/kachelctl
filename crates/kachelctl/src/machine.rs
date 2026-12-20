@@ -115,6 +115,45 @@ fn format_utc(secs: u64) -> String {
     )
 }
 
+/// The inverse of [`format_utc`]: `YYYY-MM-DDTHH:MM:SSZ` back to epoch seconds (`None` for
+/// anything else). Only the exact format this crate writes is accepted.
+pub fn parse_utc(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() != 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+        || b[19] != b'Z'
+    {
+        return None;
+    }
+    let num = |from: usize, len: usize| -> Option<i64> {
+        std::str::from_utf8(&b[from..from + len]).ok()?.parse().ok()
+    };
+    let year = num(0, 4)?;
+    let month = num(5, 2)?;
+    let day = num(8, 2)?;
+    let hour = num(11, 2)?;
+    let minute = num(14, 2)?;
+    let second = num(17, 2)?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    // Days from civil (Howard Hinnant's algorithm, the inverse of format_utc's).
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let dob = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + dob - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some(days as u64 * 86_400 + hour as u64 * 3600 + minute as u64 * 60 + second as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +163,17 @@ mod tests {
         assert_eq!(format_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(format_utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(format_utc(1_797_330_000), "2026-12-15T10:20:00Z");
+    }
+
+    #[test]
+    fn utc_roundtrips() {
+        for secs in [0, 951_782_400, 1_797_330_000, 1_766_359_466, 4_102_444_800] {
+            assert_eq!(parse_utc(&format_utc(secs)), Some(secs), "{secs}");
+        }
+        assert_eq!(parse_utc("2026-12-15T10:20:00"), None); // no zone
+        assert_eq!(parse_utc("2026-13-15T10:20:00Z"), None); // month 13
+        assert_eq!(parse_utc("2026-12-32T10:20:00Z"), None); // day 32 (not checked against the month)
+        assert_eq!(parse_utc("not a time"), None);
+        assert_eq!(parse_utc(""), None);
     }
 }

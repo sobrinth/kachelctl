@@ -86,7 +86,7 @@ kachelctl/                          (this repo)
 - API for other tools: OpenAI-compatible at `http://127.0.0.1:8642/v1`, model name = the model id, any API key.
 - Several models: `kachelctl serve --router` offers every downloaded model and loads the one a request names (`"model": "qwen4-agent"`, `kachelctl ask -m qwen4-agent`), one at a time (`[router] models_max` in `harness.toml`). Switching takes a few seconds once the files are in the page cache.
 - Terminal chat without a server: `kachelctl run qwen4` (llama-cli with the same settings).
-- Server in the background: `kachelctl start [model]` (returns once loaded), `kachelctl stop`, `kachelctl logs -f`. With idle sleep it can simply keep running.
+- Server in the background: `kachelctl start [model]` (returns once loaded), `kachelctl stop`, `kachelctl logs -f`. With idle sleep it can simply keep running; `kachelctl stats` shows what it has served (this session + all-time across restarts).
 - SillyTavern or any other OpenAI-compatible frontend: Chat Completion → Custom (OpenAI-compatible) `http://127.0.0.1:8642/v1`, function calling on. Run it on another port than 8642.
 - Agent harness (opencode, Hermes, …): `kachelctl start qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).

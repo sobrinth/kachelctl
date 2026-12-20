@@ -60,6 +60,7 @@ crates/
 | `start`, `stop`, `restart`, `logs [-f]` | The same `serve` as a transient systemd user unit; journal | 5 |
 | `sleep` | Model asleep now, in place: router mode `POST /models/unload`; single mode `POST /sleep`, which the build patch adds (an unpatched build refuses) | 5 |
 | `status` | Up/down, sleeping, loaded models, `/props`, `/metrics`, the coordinator's `/admission`, VRAM (NVML); never `/slots` (it would keep the model awake) | 2 |
+| `stats` | What the server served: session + all-time totals (tokens, cache hits, MoE cache, requests), accumulated across restarts by sampling in `serve` | 2 |
 | `ask "…" [-m model]` | One prompt to the running server: thinking, answer, tok/s, MTP acceptance | 2 |
 | completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |
 | `bench <model> [--sweep k=v,…] [--apply]` | Speed on a real llama-server per variant (ADR), stored to `bench/*.jsonl` in the config dir with full context | 3 |

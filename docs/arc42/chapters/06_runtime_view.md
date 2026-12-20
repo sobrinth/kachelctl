@@ -62,6 +62,15 @@ generation tok/s, cache hits, MTP draft acceptance), the coordinator's `/admissi
 with the llama processes from NVML. Not `/slots`: llama-server counts it as activity, so polling would keep the model
 from sleeping.
 
+## `kachelctl stats`
+
+What the server has served: the current session (live `/metrics`, `/admission`) and all-time totals across restarts.
+The all-time numbers accumulate in `stats.json` in the state dir: `serve` samples `/metrics` and `/admission` every
+60 s and adds the deltas, so a restart or crash loses at most one interval of counting (the file is written
+atomically; a restart seen between samples drops the baseline). Router mode is not sampled (the router does not
+aggregate `/metrics`); the command still shows stored totals and the live session
+([ADR](../decisions/2026_12_20_stats_all_time_totals.md)).
+
 ## `kachelctl ask "prompt"`
 
 One streamed `POST /v1/chat/completions`. Reasoning deltas are shown dimmed on a terminal; with stdout piped, only
