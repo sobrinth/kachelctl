@@ -107,6 +107,10 @@ the effective chat template per model, so silent template changes in re-uploads 
   ([ADR](../decisions/2026_12_17_kv_admission_coordinator.md)). It fails open: when unsure, it forwards unchanged.
 - `sleep-idle-seconds` unloads the model when idle. Nothing kachelctl polls may count as activity: `status` reads
   `/props` and `/metrics`, never `/slots`, and the coordinator reads `/slots` only while requests wait.
+- `kachelctl sleep` does the same on demand, in place: the router unloads through `POST /models/unload`, a
+  single-model server through `POST /sleep`, which `sleep.patch` adds to the build (`[builds.X] patches`, hashed
+  into the lock; [ADR](../decisions/2026_12_20_sleep_now_via_build_patch.md)). The request is one-shot: the
+  wake-up clears it, so the idle timer resumes.
 
 ## Security
 

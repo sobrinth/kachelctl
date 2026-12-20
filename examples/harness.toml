@@ -69,6 +69,8 @@ cmake = [
 # [--ref <release tag> | --update]`. All qwen4 models use it (build = "unsloth" in models.toml); back: "stable".
 [builds.unsloth]
 releases = "unslothai/llama.cpp"
+# POST /sleep for `kachelctl sleep` (llama.cpp issue #24153); applied after extraction, hashed into the lock
+patches = ["sleep.patch"]
 cmake = [
   "-DCMAKE_BUILD_TYPE=Release",
   "-DGGML_CUDA=ON",

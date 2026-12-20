@@ -58,6 +58,7 @@ kachelctl/                          (this repo)
 - [ ] Check: `kachelctl doctor` (driver, nvcc, GPU, build commit, the build sees the 5070 Ti).
 - Qwen4 uses the `unsloth` build: `kachelctl build --build unsloth` (`--update` for the newest release, `--ref <release tag>`).
 - Updating later: `kachelctl build --update` (newest master), `--ref b12345` (a tag or commit), `--pr <number>` (a pull request). The lock records the commit; roll back with `git checkout kachel.lock && kachelctl build` in the config dir (old builds are reused, not recompiled). Scripts get the pinned binaries from `kachelctl bin`.
+- Patched builds: `[builds.X] patches` in `harness.toml` lists patch files (paths relative to the config dir), applied to the source after checkout/extraction. The lock records each patch's sha256, and an existing build is reused only with the same commit, flags and patches. `sleep.patch` adds `POST /sleep` to llama-server (upstream issue #24153), which `kachelctl sleep` needs for a single model.
 
 ## 3. Download the model into ~/models
 
@@ -90,7 +91,7 @@ kachelctl/                          (this repo)
 - Agent harness (opencode, Hermes, …): `kachelctl start qwen4-agent`, base URL `http://127.0.0.1:8642/v1`, any API key; config example and limits in [docs/agents.md](docs/agents.md).
 - Long documents you come back to: after the first question, `kachelctl slot save <name>`; later (also after a restart) `kachelctl slot restore <name>` and the same conversation continues without re-reading the document (13k tokens: 0.07 s instead of 5 s).
 - Idle sleep is on (`sleep-idle-seconds = 900` in `harness.toml [args]`): after 15 minutes without requests the model is unloaded (VRAM 13.5 GB → 0.3 GB) and the GPU is free for other things. The next request takes ~7 s and starts with an empty prompt cache; `kachelctl slot save` a long context you want to keep. `kachelctl status` shows "sleeping".
-- `kachelctl sleep`: the same without waiting for the timer. With `serve --router` the model is unloaded in place (`POST /models/unload`) and the server stays up; with a single model llama-server has no unload endpoint, so the background unit stops (`kachelctl start` brings the model back). Busy servers are left alone.
+- `kachelctl sleep`: the same without waiting for the timer, in place — the server stays up and the next request reloads the model. Single model: `POST /sleep`, which the build adds via `sleep.patch` (`harness.toml [builds.unsloth] patches`; the file ships in `examples/`). Router: `POST /models/unload`. Loading or busy servers are left alone.
 - Stop: `Ctrl+C`.
 
 ## 5. Tune for speed (do once per model/quant)

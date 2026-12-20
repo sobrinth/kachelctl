@@ -49,7 +49,7 @@ crates/
 
 | Command | Purpose | Phase |
 |---|---|---|
-| `build [--build <name>] [--update \| --ref <r> \| --pr <n>]` | Build llama.cpp at the locked commit into its own dir; record commit, cmake flags, nvcc/gcc/driver | 1 |
+| `build [--build <name>] [--update \| --ref <r> \| --pr <n>]` | Build llama.cpp at the locked commit into its own dir; apply `[builds.X] patches`; record commit, cmake flags, patches, nvcc/gcc/driver | 1 |
 | `check` | Validate config: unknown flags for the pinned build, missing files, capability/args consistency, lock drift | 1 |
 | `doctor` | Driver/CUDA/nvcc, sm_120 in the build, `--list-devices`, binary vs lock, free VRAM; findings with stable ids | 1 |
 | `pull [model…] [--update]` | Download locked files and verify sha256; `--update` moves to the newest revision | 2 |
@@ -58,7 +58,7 @@ crates/
 | `run <model>` | Terminal chat via llama-cli (same model entry) | 2 |
 | `serve [model] [--router]` | Start llama-server, single model by default, behind the admission coordinator on :8642; supervise; print the command | 2 |
 | `start`, `stop`, `restart`, `logs [-f]` | The same `serve` as a transient systemd user unit; journal | 5 |
-| `sleep` | Model asleep now: router mode unloads in place (`POST /models/unload`); single mode stops the unit (llama-server has no unload endpoint there) | 5 |
+| `sleep` | Model asleep now, in place: router mode `POST /models/unload`; single mode `POST /sleep`, which the build patch adds (an unpatched build refuses) | 5 |
 | `status` | Up/down, sleeping, loaded models, `/props`, `/metrics`, the coordinator's `/admission`, VRAM (NVML); never `/slots` (it would keep the model awake) | 2 |
 | `ask "…" [-m model]` | One prompt to the running server: thinking, answer, tok/s, MTP acceptance | 2 |
 | completions | `COMPLETE=fish kachelctl \| source` (clap_complete dynamic: model ids, builds) | 2 |

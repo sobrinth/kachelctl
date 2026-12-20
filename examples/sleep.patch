@@ -1,0 +1,116 @@
+kachelctl: POST /sleep for a single-model llama-server
+
+llama-server enters its sleeping state only from the idle-timer loop (--sleep-idle-seconds,
+PR #18228); there is no way to ask a running server to sleep now (issue #24153). This adds a
+one-shot request: the task queue gains a flag the idle loop honours immediately (a request in
+flight still keeps the server awake), a POST /sleep route sets it, and the wake-up clears it so
+the normal idle sleep resumes. Router mode is untouched (it has POST /models/unload).
+
+Adapted from the #24153 POC (gist 07baa1560eb8978b100e7307f8dc882f) to current master and the
+unsloth fork tree: the sleep-state machine and the route tables are identical in both.
+
+diff --git a/tools/server/server-queue.h b/tools/server/server-queue.h
+--- a/tools/server/server-queue.h
++++ b/tools/server/server-queue.h
+@@ -18,6 +18,10 @@
+     bool running  = true; // set to false by terminate(), also before start_loop()
+     bool sleeping = false;
+     bool req_stop_sleeping = false;
++    // set by request_sleep() (POST /sleep): the next idle check enters the sleeping state whatever
++    // the idle timer says; a request in flight (n_inflight) still keeps the server awake, and the
++    // wake-up clears the request, so the idle timer resumes
++    bool req_sleep = false;
+     int64_t time_last_task = 0;
+     int n_inflight = 0; // requests that keep the server awake, see wait_until_no_sleep()
+ 
+@@ -79,6 +83,10 @@
+         return sleeping;
+     }
+ 
++    // request entering the sleeping state immediately (POST /sleep), bypassing the idle timer;
++    // consumed when the server wakes again
++    void request_sleep();
++
+     // end the start_loop routine
+     void terminate();
+ 
+diff --git a/tools/server/server-queue.cpp b/tools/server/server-queue.cpp
+--- a/tools/server/server-queue.cpp
++++ b/tools/server/server-queue.cpp
+@@ -140,6 +140,12 @@
+     condition_tasks.notify_all();
+ }
+ 
++void server_queue::request_sleep() {
++    std::unique_lock<std::mutex> lock(mutex_tasks);
++    req_sleep = true;
++    condition_tasks.notify_all();
++}
++
+ bool server_queue::process_new_tasks(bool is_yielding) {
+     while (true) {
+         std::unique_lock<std::mutex> lock(mutex_tasks);
+@@ -293,7 +299,13 @@
+     constexpr auto max_wait_time = std::chrono::seconds(1);
+     auto should_sleep = [&]() -> bool {
+         // caller must hold mutex_tasks
+-        if (idle_sleep_ms < 0 || n_inflight > 0) {
++        if (n_inflight > 0) {
++            return false;
++        }
++        if (req_sleep) {
++            return true; // POST /sleep: sleep now, whatever the idle timer says
++        }
++        if (idle_sleep_ms < 0) {
+             return false;
+         }
+         int64_t now = ggml_time_ms();
+@@ -345,6 +357,7 @@
+                 }
+                 QUE_INF("%s", "exiting sleeping state\n");
+                 req_stop_sleeping = false;
++                req_sleep = false; // the waking request consumed the sleep request: the idle timer resumes
+                 // Call order cb{N} -> cb1 -> cb0
+                 for (size_t i = callback_sleeping_state.size(); i > 0; i--) {
+                     callback_sleeping_state[i - 1](false);
+diff --git a/tools/server/server-context.h b/tools/server/server-context.h
+--- a/tools/server/server-context.h
++++ b/tools/server/server-context.h
+@@ -143,6 +143,7 @@
+     server_http_context::handler_t post_systemone;
+     server_http_context::handler_t get_lora_adapters;
+     server_http_context::handler_t post_lora_adapters;
++    server_http_context::handler_t post_sleep;
+ 
+     // to be used in router mode
+     json get_model_info() const;
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -6699,6 +6699,14 @@
+         res->ok(result->to_json());
+         return res;
+     };
++
++    this->post_sleep = [this](const server_http_req &) {
++        // bypass_sleep: the answer must not wait for the sleep this request triggers
++        auto res = create_response(true);
++        queue_tasks.request_sleep();
++        res->ok({{ "success", true }});
++        return res;
++    };
+ }
+ 
+ std::unique_ptr<server_res_generator> server_routes::handle_slots_save(const server_http_req & req, int id_slot) {
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -779,6 +779,8 @@
+     }
+ 
+     server_register_routes(ctx_http, routes);
++    // kachelctl: POST /sleep puts the model to sleep now (the idle timer is unchanged)
++    ctx_http.post("/sleep", ex_wrapper(routes.post_sleep));
+     server_register_stream_routes(ctx_http,
+         server_stream_make_get_handler(),
+         server_stream_make_lookup_handler(),

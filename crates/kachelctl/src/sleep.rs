@@ -1,15 +1,18 @@
 //! `kachelctl sleep`: put the running model to sleep now instead of waiting for the idle timer.
 //!
 //! Sleeping means the model is unloaded (VRAM free) while the server stays up; the next request
-//! loads it again. llama-server enters that state only from its idle timer (`sleep-idle-seconds`,
-//! PR #18228) — a single-model server has no unload endpoint (upstream issue #24153). Router mode
-//! does (`POST /models/unload`), so there the model sleeps in place and the server keeps answering
-//! `/health`. A single-model server frees the VRAM the only other way: its background unit stops;
-//! `kachelctl start` brings the model back.
+//! loads it again — the same state `sleep-idle-seconds` produces, just without the wait.
+//!
+//! llama-server enters that state only from its idle-timer loop; a single-model server has no way
+//! to be told otherwise (upstream issue #24153). A build with the kachelctl patch (harness.toml
+//! `[builds.X] patches`, e.g. `sleep.patch`) answers `POST /sleep`: the queue's one-shot flag puts
+//! the model to sleep as soon as no request is in flight, and the wake-up resumes the idle timer.
+//! An unpatched build answers 404 — sleep then says so rather than stopping the server. Router mode
+//! needs no patch: it unloads in place through `POST /models/unload`.
 //!
 //! Like `stop`, sleep is idempotent: already asleep (or nothing running) is a success.
 
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Duration;
 
 use config::Config;
@@ -50,8 +53,9 @@ pub async fn sleep(cfg: &Config, json_out: bool) -> Result<ExitCode> {
     if props["is_sleeping"] == json!(true) {
         return done(json_out, "already", Value::Null, "already asleep".into());
     }
-    // A running request dies with the model (single mode) or refuses the unload (router):
-    // /metrics is exempt from the idle timer, so reading it cannot keep the model awake.
+    // A running request keeps the server awake until it finishes (the queue honours that even for a
+    // requested sleep): refuse instead, so sleep is deterministic. /metrics is exempt from the idle
+    // timer, so reading it cannot keep the model awake.
     if let Some(metrics) = client.text("/metrics").await {
         let busy = crate::status::parse_metrics(&metrics)
             .get("requests_processing")
@@ -68,12 +72,62 @@ pub async fn sleep(cfg: &Config, json_out: bool) -> Result<ExitCode> {
     if props["model_path"].as_str().is_none() {
         router_sleep(&client, json_out).await
     } else {
-        single_sleep(json_out)
+        in_place_sleep(&client, &props, json_out).await
     }
 }
 
+/// Single-model mode: `POST /sleep` (the kachelctl build patch) requests the sleep; the queue enters
+/// it as soon as no request is in flight, and the model is unloaded exactly as an idle sleep would.
+async fn in_place_sleep(client: &Client, props: &Value, json_out: bool) -> Result<ExitCode> {
+    let model = props["model_alias"].as_str().unwrap_or("the model");
+    let url = format!("{}/sleep", client.base);
+    let response = client
+        .post("/sleep")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|source| Error::Http {
+            url: url.clone(),
+            source,
+        })?;
+    let status = response.status();
+    if missing_route(status) {
+        let text = response.text().await.unwrap_or_default();
+        return Err(Error::Refused(format!(
+            "{url}: HTTP {status}: {text} — this build has no POST /sleep. Build llama.cpp with a \
+             patch for it (harness.toml [builds.X] patches, e.g. sleep.patch for issue #24153), then \
+             restart the server; until then a single-model server only sleeps on its idle timer \
+             (sleep-idle-seconds)"
+        )));
+    }
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        return Err(Error::Refused(format!("{url}: HTTP {status}: {text}")));
+    }
+    // The idle loop checks every second and unloads right after; /props is exempt from the idle
+    // timer, so polling it cannot interfere. A request that slipped in keeps the model awake, hence
+    // the bounded wait with an honest error rather than a hang.
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Some(props) = client.json("/props").await
+            && props["is_sleeping"] == json!(true)
+        {
+            return done(
+                json_out,
+                "slept",
+                json!(model),
+                format!("asleep: {model}; the next request loads it again"),
+            );
+        }
+    }
+    Err(Error::Refused(
+        "the server did not sleep within 30 s (a request in flight?): kachelctl status".into(),
+    ))
+}
+
 /// Router mode: unload every loaded model in place; the server stays up and the next request
-/// reloads the model it names.
+/// reloads the model it names. (`POST /models/sleep` from the same patch would report `sleeping`
+/// instead of `unloaded`; unloading frees the VRAM just as well and needs no patch.)
 async fn router_sleep(client: &Client, json_out: bool) -> Result<ExitCode> {
     let Some(models) = client.json("/models").await else {
         return Err(Error::Refused(format!(
@@ -121,41 +175,10 @@ async fn router_sleep(client: &Client, json_out: bool) -> Result<ExitCode> {
     )
 }
 
-/// Single-model mode: no unload endpoint, so the background unit stops — the only way to free the
-/// VRAM now. The message says so rather than pretending the model slept in place.
-fn single_sleep(json_out: bool) -> Result<ExitCode> {
-    let state = crate::background::unit_state();
-    if !matches!(
-        state.as_str(),
-        "active" | "activating" | "reloading" | "deactivating"
-    ) {
-        return Err(Error::Refused(
-            "the server is up but not the background unit (a foreground `kachelctl serve`?): \
-             Ctrl+C in its terminal, or let sleep-idle-seconds put the model to sleep"
-                .into(),
-        ));
-    }
-    let status = Command::new("systemctl")
-        .args(["--user", "stop", crate::background::UNIT])
-        .status()
-        .map_err(|source| Error::Io {
-            context: "running systemctl".into(),
-            source,
-        })?;
-    if !status.success() {
-        return Err(Error::Refused(format!(
-            "systemctl --user stop {} failed",
-            crate::background::UNIT
-        )));
-    }
-    done(
-        json_out,
-        "stopped",
-        Value::Null,
-        "asleep: a single-model server has no unload endpoint (llama-server sleeps only on its \
-         idle timer), so the unit stopped; `kachelctl start` brings the model back"
-            .into(),
-    )
+/// The id of a route this llama-server does not know (or refuses): 404, or 501 where the server
+/// answers unsupported for unknown methods.
+fn missing_route(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::NOT_IMPLEMENTED
 }
 
 /// The ids of the models the router lists as `loaded` (its `/models` shape:
@@ -197,5 +220,13 @@ mod tests {
         // Missing or malformed listings yield nothing: sleep then reports "already asleep".
         assert!(loaded_models(&json!({})).is_empty());
         assert!(loaded_models(&json!({ "data": "not a list" })).is_empty());
+    }
+
+    #[test]
+    fn a_missing_sleep_endpoint_is_recognised() {
+        assert!(missing_route(reqwest::StatusCode::NOT_FOUND));
+        assert!(missing_route(reqwest::StatusCode::NOT_IMPLEMENTED));
+        assert!(!missing_route(reqwest::StatusCode::OK));
+        assert!(!missing_route(reqwest::StatusCode::SERVICE_UNAVAILABLE));
     }
 }

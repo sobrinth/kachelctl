@@ -79,9 +79,10 @@ at 256k with two parallel agent slots. See [docs/tuning/qwen4.md](docs/tuning/qw
 - **Idle sleep.** With `sleep-idle-seconds` (900 in the example), llama-server unloads the model after 15 minutes
   without requests (VRAM 13.5 GB → 0.3 GB) and reloads it on the next request (~7 s from the page cache). `status`
   and the coordinator read only endpoints that do not count as activity, so polling them never keeps the model awake
-  or wakes it. `sleep` does it without waiting for the timer: a router unloads the model in place
-  (`POST /models/unload`), so it stays up and the next request reloads it; a single-model server has no unload
-  endpoint upstream, so there the background unit stops (`kachelctl start` brings the model back).
+  or wakes it. `sleep` does it without waiting for the timer, in place: a router unloads through
+  `POST /models/unload`, a single-model server through `POST /sleep`, a route the build adds from `sleep.patch`
+  (`harness.toml [builds.X] patches`); the server stays up either way and the next request reloads the model
+  ([ADR](docs/arc42/decisions/2026_12_20_sleep_now_via_build_patch.md)).
 - **Saved contexts.** `slot save <name>` writes the processed context (KV cache, recurrent state, checkpoints) to
   disk, and `slot restore <name>` brings it back, also after a restart. A 13k-token document is back in <0.1 s
   instead of ~5 s. Restoring into a different model is refused.
