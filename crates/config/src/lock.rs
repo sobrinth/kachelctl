@@ -63,6 +63,10 @@ pub struct LockedBuild {
     pub archive: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_sha256: Option<String>,
+    /// Patches applied to the source after checkout/extraction (harness.toml `[builds.X] patches`):
+    /// the build then differs from the plain pinned commit, which the sha256 records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<LockedPatch>,
     /// Effective cmake configure flags, including `CMAKE_CUDA_HOST_COMPILER`.
     pub cmake_flags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -77,6 +81,16 @@ pub struct LockedBuild {
     pub cmake: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub driver: Option<String>,
+}
+
+/// One entry of [`LockedBuild::patches`]: the patch as configured plus its content hash at build time.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockedPatch {
+    /// The path as listed in harness.toml, relative to the config dir (informational).
+    pub name: String,
+    /// sha256 of the patch file when the build was made.
+    pub sha256: String,
 }
 
 impl Lock {
@@ -157,6 +171,7 @@ mod tests {
                 cxx: None,
                 cmake: None,
                 driver: None,
+                patches: Vec::new(),
             },
         );
         lock.save(&path)?;
@@ -164,6 +179,40 @@ mod tests {
         assert!(text.starts_with("version = 1"));
         assert_eq!(Lock::load(&path)?, lock);
         fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn patches_roundtrip_and_old_locks_still_parse() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let with = toml::from_str::<LockedBuild>(
+            r#"
+            commit = "c"
+            from = "master"
+            cmake_flags = []
+
+            [[patches]]
+            name = "sleep.patch"
+            sha256 = "abc"
+            "#,
+        )?;
+        assert_eq!(
+            with.patches,
+            vec![LockedPatch {
+                name: "sleep.patch".into(),
+                sha256: "abc".into(),
+            }]
+        );
+        // A lock written before patches existed parses as an unpatched build ...
+        let without = toml::from_str::<LockedBuild>(
+            r#"
+            commit = "c"
+            from = "master"
+            cmake_flags = []
+            "#,
+        )?;
+        assert!(without.patches.is_empty());
+        // ... and an unpatched build serialises without the section.
+        assert!(!toml::to_string(&without)?.contains("patches"));
         Ok(())
     }
 }
@@ -204,6 +253,7 @@ mod location_tests {
                 cxx: None,
                 cmake: None,
                 driver: None,
+                patches: Vec::new(),
             },
         );
         let cfg = Config {

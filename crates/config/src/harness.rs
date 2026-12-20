@@ -199,6 +199,11 @@ pub struct Build {
     pub releases: Option<String>,
     /// Unmanaged build: use the binaries in this directory as they are (not pinned, `build` refuses).
     pub bin: Option<PathBuf>,
+    /// Patch files (relative to the config dir), applied to the source after checkout/extraction, in
+    /// order. The build then differs from the plain pinned commit; the lock records each patch's
+    /// sha256, so it stays reproducible. A patch that no longer applies fails the build (rebase it).
+    #[serde(default)]
+    pub patches: Vec<PathBuf>,
 }
 
 #[cfg(test)]
@@ -232,5 +237,42 @@ mod tests {
         s.allow_unauthenticated = false;
         s.api_key_file = Some("/k".into());
         assert!(s.is_exposure_allowed());
+    }
+
+    #[test]
+    fn builds_list_their_patches() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let patches =
+            |text: &str| -> std::result::Result<Vec<std::path::PathBuf>, Box<dyn std::error::Error>> {
+                let h: Harness = toml::from_str(text)?;
+                Ok(h.builds
+                    .get("stable")
+                    .map(|b| b.patches.clone())
+                    .unwrap_or_default())
+            };
+        assert_eq!(
+            patches(
+                r#"
+                models_dir = "/models"
+                default_model = "m"
+                llama_cpp = { builds_dir = "/b" }
+                [builds.stable]
+                patches = ["sleep.patch"]
+                "#
+            )?,
+            vec![std::path::PathBuf::from("sleep.patch")]
+        );
+        // Unset: a plain build of the pinned commit.
+        assert!(
+            patches(
+                r#"
+            models_dir = "/models"
+            default_model = "m"
+            llama_cpp = { builds_dir = "/b" }
+            [builds.stable]
+            "#
+            )?
+            .is_empty()
+        );
+        Ok(())
     }
 }

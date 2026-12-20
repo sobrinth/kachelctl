@@ -122,6 +122,9 @@ pub struct BuildSpec<'a> {
     pub out_dir: &'a Path,
     /// Effective cmake flags (see [`effective_cmake_flags`]).
     pub cmake_flags: &'a [String],
+    /// Patches applied to the source after checkout/extraction, in order (harness.toml
+    /// `[builds.X] patches`); empty for a plain build of the pinned commit.
+    pub patches: &'a [PathBuf],
     pub cuda_home: &'a Path,
     pub jobs: usize,
     /// Content of `build-info.toml`.
@@ -147,6 +150,11 @@ pub fn build(spec: &BuildSpec<'_>) -> Result<()> {
     match spec.source {
         Source::Git { git, commit } => git.worktree_at(&src, commit)?,
         Source::Archive(archive) => extract(archive, &src)?,
+    }
+    // The source is always pristine here (a worktree is moved to the commit, an archive re-extracted),
+    // so the patches apply cleanly or the build fails: rebase them on the new source.
+    for patch in spec.patches {
+        apply_patch(&src, patch)?;
     }
 
     // Re-configure from scratch when the flags changed, so removed options don't linger in the cache.
@@ -195,6 +203,14 @@ fn extract(archive: &Path, src: &Path) -> Result<()> {
         .arg(src)
         .arg("--strip-components=1");
     run_inherit(&mut tar, "tar")
+}
+
+/// Applies one patch to a prepared source tree. `git apply` works in a git worktree and in a plain
+/// directory (an extracted archive), so both source kinds take patches the same way.
+fn apply_patch(src: &Path, patch: &Path) -> Result<()> {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(src).arg("apply").arg("-p1").arg(patch);
+    run_inherit(&mut cmd, &format!("applying patch {}", patch.display()))
 }
 
 /// Copies the targets into `<out>/bin` via a temp dir, replacing an existing `out`.

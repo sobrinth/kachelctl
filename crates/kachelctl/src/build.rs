@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use backend::LlamaCpp;
 use backend::build::{self as llama_build, BUILD_INFO, BuildSpec, Git, Source};
-use config::{Config, LlamaCppSettings, LockedBuild};
+use config::{Config, LlamaCppSettings, LockedBuild, LockedPatch};
 use tracing::info;
 
 use crate::release::{self, Archive};
@@ -54,9 +54,30 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
 
     let host = host_compiler(settings);
     let flags = llama_build::effective_cmake_flags(&build.cmake, host.as_deref());
+    // Patches on top of the pinned commit (harness.toml `[builds.X] patches`): resolved against the
+    // config dir, hashed for the lock, applied to the source at build time. An existing build is only
+    // reused when it was made with the same patches.
+    let mut patches = Vec::new();
+    let mut patch_paths = Vec::new();
+    for patch in &build.patches {
+        let path = cfg.dir.join(patch);
+        if !path.is_file() {
+            return Err(Error::Refused(format!(
+                "build `{name}`: patch {} does not exist (patches are relative to the config dir {})",
+                path.display(),
+                cfg.dir.display()
+            )));
+        }
+        let sha256 = hub::sha256_file(&path)?;
+        patch_paths.push(path);
+        patches.push(LockedPatch {
+            name: patch.display().to_string(),
+            sha256,
+        });
+    }
     let out_dir = cfg.managed_dir(name, &commit);
-    let existing =
-        read_build_info(&out_dir).filter(|info| info.commit == commit && info.cmake_flags == flags);
+    let existing = read_build_info(&out_dir)
+        .filter(|info| info.commit == commit && info.cmake_flags == flags && info.patches == patches);
 
     let mut entry = match existing {
         Some(info) if !args.force => {
@@ -70,6 +91,7 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
                 from: pin.from().to_owned(),
                 archive: pin.archive().map(|a| a.url.clone()),
                 archive_sha256: pin.archive().map(|a| a.sha256.clone()),
+                patches: patches.clone(),
                 cmake_flags: flags.clone(),
                 nvcc: tools.nvcc,
                 cuda: tools.cuda,
@@ -99,6 +121,7 @@ pub fn build(cfg: &Config, args: BuildArgs) -> Result<ExitCode> {
                 work_dir: &work_dir,
                 out_dir: &out_dir,
                 cmake_flags: &flags,
+                patches: &patch_paths,
                 cuda_home: &settings.cuda_home,
                 jobs,
                 info: &info_text,

@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use harness::{Build, Harness, LlamaCppSettings, Proxy, Router, Server};
-pub use lock::{LOCK_FILE, Lock, LockedBuild, LockedFile};
+pub use lock::{LOCK_FILE, Lock, LockedBuild, LockedFile, LockedPatch};
 pub use registry::{Capabilities, Entry, Layer, Provenance, Registry, Source};
 pub use resolve::{Issue, Level, Model, RESERVED_ARGS, reserved_keys};
 
