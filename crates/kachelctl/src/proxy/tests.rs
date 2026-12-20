@@ -19,13 +19,19 @@ fn same_origin_requests_stay_same_origin_behind_the_coordinator() {
     assert_eq!(rewritten("http://127.0.0.1:8642", "127.0.0.1:8642", true), expect);
     assert_eq!(rewritten("http://localhost:8642", "localhost:8642", true), expect);
     assert_eq!(rewritten("http://[::1]:8642", "[::1]:8642", true), expect);
-    assert_eq!(rewritten("http://192.168.0.10:8642", "192.168.0.10:8642", false), expect);
+    assert_eq!(
+        rewritten("http://192.168.0.10:8642", "192.168.0.10:8642", false),
+        expect
+    );
     assert_eq!(rewritten("http://mypc.lan:8642", "mypc.lan:8642", false), expect);
     // cross-origin stays untouched (llama-server rejects it)
     assert_eq!(rewritten("http://127.0.0.1:8645", "127.0.0.1:8642", true), None);
     assert_eq!(rewritten("http://evil.example", "192.168.0.10:8642", false), None);
     // DNS rebinding: a foreign name pointing at 127.0.0.1
-    assert_eq!(rewritten("http://evil.example:8642", "evil.example:8642", true), None);
+    assert_eq!(
+        rewritten("http://evil.example:8642", "evil.example:8642", true),
+        None
+    );
 }
 
 #[test]
